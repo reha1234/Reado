@@ -1,0 +1,8 @@
+npm install --save-dev @types/node
+
+npm install react-icons
+
+npm install next-auth@beta @auth/prisma-adapter prisma bcryptjs
+
+npm install next-auth@beta @auth/prisma-adapter prisma bcryptjs
+npm install -D @types/bcryptjs
