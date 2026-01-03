@@ -1,4 +1,24 @@
-import { useState, useEffect } from "react";
+"use client";
+
+import { useState } from "react";
+
+interface Ebook {
+  id: string;
+  title: string;
+  author: string;
+  publisher: string;
+  price: number;
+  subscription_price: number;
+  cover_url: string;
+  rating: number;
+  total_reviews: number;
+  genre: string[];
+  tags: string[];
+  pages: number;
+  language: string;
+  is_bestseller: boolean;
+  is_new: boolean;
+}
 
 interface FilterSidebarProps {
   selectedFilters: string[];
@@ -9,10 +29,8 @@ interface FilterSidebarProps {
   setPriceRange: (range: [number, number]) => void;
   clearFilters: () => void;
   getFilterOptions: () => string[];
-  ebooks: any[];
+  ebooks: Ebook[];
 }
-
-type FilterType = 'all' | 'publisher' | 'genre' | 'author';
 
 export default function FilterSidebar({
   selectedFilters,
@@ -25,70 +43,73 @@ export default function FilterSidebar({
   getFilterOptions,
   ebooks
 }: FilterSidebarProps) {
-  const [darkMode, setDarkMode] = useState(false);
+  const [expandedSections, setExpandedSections] = useState({
+    categories: true,
+    price: true,
+    publisher: false,
+    author: false,
+    genre: false
+  });
 
-  useEffect(() => {
-    const savedTheme = localStorage.getItem('theme');
-    if (savedTheme === 'dark') {
-      setDarkMode(true);
-    }
-  }, []);
+  const toggleSection = (section: keyof typeof expandedSections) => {
+    setExpandedSections(prev => ({
+      ...prev,
+      [section]: !prev[section]
+    }));
+  };
 
-  const toggleFilter = (option: string) => {
-    if (selectedFilters.includes(option)) {
-      setSelectedFilters(selectedFilters.filter(f => f !== option));
+  const handleFilterToggle = (filter: string) => {
+    if (selectedFilters.includes(filter)) {
+      setSelectedFilters(selectedFilters.filter(f => f !== filter));
     } else {
-      setSelectedFilters([...selectedFilters, option]);
+      setSelectedFilters([...selectedFilters, filter]);
     }
   };
 
+  const formatPrice = (price: number) => {
+    return new Intl.NumberFormat('id-ID', {
+      style: 'currency',
+      currency: 'IDR',
+      minimumFractionDigits: 0,
+    }).format(price);
+  };
+
+  const getMaxPrice = () => {
+    if (ebooks.length === 0) return 500000;
+    return Math.max(...ebooks.map(e => e.price));
+  };
+
+  const filterOptions = getFilterOptions();
+
   return (
-    <div className={`sticky top-24 backdrop-blur-xl rounded-3xl shadow-xl border p-6 space-y-6 ${
-      darkMode
-        ? "bg-stone-800/50 border-stone-700"
-        : "bg-white/80 border-white/50"
-    }`}>
-      <div className="flex items-center justify-between mb-4">
-        <h3 className={`text-xl font-bold flex items-center gap-2 ${
-          darkMode ? "text-white" : "text-gray-900"
-        }`}>
-          <svg className={`w-6 h-6 ${darkMode ? "text-emerald-400" : "text-emerald-600"}`} fill="none" stroke="currentColor" viewBox="0 0 24 24">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6V4m0 2a2 2 0 100 4m0-4a2 2 0 110 4m-6 8a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4m6 6v10m6-2a2 2 0 100-4m0 4a2 2 0 110-4m0 4v2m0-6V4" />
-          </svg>
-          Filter
-        </h3>
-        {(selectedFilters.length > 0) && (
-          <button
-            onClick={clearFilters}
-            className={`text-sm font-semibold ${
-              darkMode ? "text-red-400 hover:text-red-300" : "text-red-600 hover:text-red-700"
-            }`}
-          >
-            Reset
-          </button>
-        )}
+    <div className="bg-white rounded-2xl shadow-lg border border-gray-100 p-6 sticky top-6">
+      <div className="flex items-center justify-between mb-6">
+        <h2 className="text-xl font-bold text-gray-900">Filter</h2>
+        <button
+          onClick={clearFilters}
+          className="text-sm text-emerald-600 hover:text-emerald-700 font-medium"
+        >
+          Reset
+        </button>
       </div>
 
-      {/* Filter Type Buttons */}
-      <div>
-        <h4 className="font-semibold text-gray-900 mb-3">Filter Berdasarkan:</h4>
-        <div className="flex flex-col gap-2">
+      {/* Filter Type Selection */}
+      <div className="mb-6">
+        <label className="block text-sm font-medium text-gray-700 mb-3">Filter Berdasarkan</label>
+        <div className="grid grid-cols-2 gap-2">
           {[
-            { type: 'all' as FilterType, label: '🌐 Semua', color: 'gray' },
-            { type: 'publisher' as FilterType, label: '🏢 Publisher', color: 'blue' },
-            { type: 'genre' as FilterType, label: '📚 Genre', color: 'emerald' },
-            { type: 'author' as FilterType, label: '✍️ Penulis', color: 'amber' },
+            { value: 'publisher', label: 'Penerbit' },
+            { value: 'genre', label: 'Genre' },
+            { value: 'author', label: 'Penulis' },
+            { value: 'all', label: 'Semua' }
           ].map((filter) => (
             <button
-              key={filter.type}
-              onClick={() => {
-                setActiveFilter(filter.type);
-                if (filter.type === 'all') setSelectedFilters([]);
-              }}
-              className={`w-full text-left px-4 py-3 rounded-xl font-semibold transition-all ${
-                activeFilter === filter.type
-                  ? `bg-gradient-to-r from-${filter.color}-600 to-${filter.color}-700 text-white shadow-lg`
-                  : `bg-${filter.color}-50 text-${filter.color}-700 hover:bg-${filter.color}-100`
+              key={filter.value}
+              onClick={() => setActiveFilter(filter.value as any)}
+              className={`px-3 py-2 rounded-lg text-sm font-medium transition-all ${
+                activeFilter === filter.value
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
               }`}
             >
               {filter.label}
@@ -97,26 +118,28 @@ export default function FilterSidebar({
         </div>
       </div>
 
-      {/* Filter Options */}
-      {activeFilter !== 'all' && (
-        <div>
-          <h4 className="font-semibold text-gray-900 mb-3">
-            Pilih {activeFilter === 'publisher' ? 'Publisher' : activeFilter === 'genre' ? 'Genre' : 'Penulis'}:
-          </h4>
-          <div className="space-y-2 max-h-80 overflow-y-auto pr-2">
-            {getFilterOptions().map((option) => (
-              <label
-                key={option}
-                className="flex items-center gap-3 p-3 rounded-xl hover:bg-emerald-50 cursor-pointer transition-all group"
-              >
+      {/* Dynamic Filter Options */}
+      {activeFilter !== 'all' && filterOptions.length > 0 && (
+        <div className="mb-6">
+          <h3 className="text-sm font-medium text-gray-700 mb-3 capitalize">
+            {activeFilter === 'publisher' ? 'Penerbit' : activeFilter === 'genre' ? 'Genre' : 'Penulis'}
+          </h3>
+          <div className="space-y-2 max-h-48 overflow-y-auto">
+            {filterOptions.map((option) => (
+              <label key={option} className="flex items-center gap-3 cursor-pointer hover:bg-gray-50 p-2 rounded-lg">
                 <input
                   type="checkbox"
                   checked={selectedFilters.includes(option)}
-                  onChange={() => toggleFilter(option)}
-                  className="w-5 h-5 text-emerald-600 border-2 border-gray-300 rounded focus:ring-emerald-500 focus:ring-2 cursor-pointer"
+                  onChange={() => handleFilterToggle(option)}
+                  className="w-4 h-4 text-emerald-600 border-gray-300 rounded focus:ring-emerald-500"
                 />
-                <span className="text-sm text-gray-700 group-hover:text-emerald-700 font-medium">
-                  {option}
+                <span className="text-sm text-gray-700">{option}</span>
+                <span className="text-xs text-gray-500 ml-auto">
+                  ({ebooks.filter(e => 
+                    activeFilter === 'publisher' ? e.publisher === option :
+                    activeFilter === 'genre' ? e.genre.includes(option) :
+                    e.author === option
+                  ).length})
                 </span>
               </label>
             ))}
@@ -125,45 +148,105 @@ export default function FilterSidebar({
       )}
 
       {/* Price Range */}
-      <div>
-        <h4 className="font-semibold text-gray-900 mb-3">Rentang Harga:</h4>
-        <div className="space-y-4">
-          <input
-            type="range"
-            min="0"
-            max="500000"
-            step="10000"
-            value={priceRange[1]}
-            onChange={(e) => setPriceRange([priceRange[0], parseInt(e.target.value)])}
-            className="w-full h-2 bg-emerald-200 rounded-lg appearance-none cursor-pointer accent-emerald-600"
-          />
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-gray-600">Rp 0</span>
-            <span className="font-bold text-emerald-600">
-              Rp {priceRange[1].toLocaleString('id-ID')}
-            </span>
+      <div className="mb-6">
+        <div className="flex items-center justify-between mb-3">
+          <h3 className="text-sm font-medium text-gray-700">Rentang Harga</h3>
+          <span className="text-xs text-gray-500">
+            {formatPrice(priceRange[0])} - {formatPrice(priceRange[1])}
+          </span>
+        </div>
+        
+        <div className="space-y-3">
+          <div>
+            <label className="text-xs text-gray-600">Minimum</label>
+            <input
+              type="range"
+              min="0"
+              max={getMaxPrice()}
+              value={priceRange[0]}
+              onChange={(e) => setPriceRange([parseInt(e.target.value), priceRange[1]])}
+              className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-emerald-600"
+            />
           </div>
+          <div>
+            <label className="text-xs text-gray-600">Maksimum</label>
+            <input
+              type="range"
+              min="0"
+              max={getMaxPrice()}
+              value={priceRange[1]}
+              onChange={(e) => setPriceRange([priceRange[0], parseInt(e.target.value)])}
+              className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-emerald-600"
+            />
+          </div>
+        </div>
+
+        {/* Quick Price Filters */}
+        <div className="grid grid-cols-2 gap-2 mt-3">
+          {[
+            { min: 0, max: 50000, label: '< 50K' },
+            { min: 50000, max: 100000, label: '50K-100K' },
+            { min: 100000, max: 200000, label: '100K-200K' },
+            { min: 200000, max: getMaxPrice(), label: '> 200K' }
+          ].map((range) => (
+            <button
+              key={range.label}
+              onClick={() => setPriceRange([range.min, range.max])}
+              className="px-3 py-1.5 bg-gray-100 text-gray-700 text-xs rounded-lg hover:bg-gray-200 transition-colors"
+            >
+              {range.label}
+            </button>
+          ))}
         </div>
       </div>
 
-      {/* Active Filters */}
+      {/* Special Filters */}
+      <div className="mb-6">
+        <h3 className="text-sm font-medium text-gray-700 mb-3">Kategori Khusus</h3>
+        <div className="space-y-2">
+          <label className="flex items-center gap-3 cursor-pointer hover:bg-gray-50 p-2 rounded-lg">
+            <input
+              type="checkbox"
+              checked={selectedFilters.includes('bestseller')}
+              onChange={() => handleFilterToggle('bestseller')}
+              className="w-4 h-4 text-emerald-600 border-gray-300 rounded focus:ring-emerald-500"
+            />
+            <span className="text-sm text-gray-700">Bestseller</span>
+            <span className="text-xs text-gray-500 ml-auto">
+              ({ebooks.filter(e => e.is_bestseller).length})
+            </span>
+          </label>
+          <label className="flex items-center gap-3 cursor-pointer hover:bg-gray-50 p-2 rounded-lg">
+            <input
+              type="checkbox"
+              checked={selectedFilters.includes('new')}
+              onChange={() => handleFilterToggle('new')}
+              className="w-4 h-4 text-emerald-600 border-gray-300 rounded focus:ring-emerald-500"
+            />
+            <span className="text-sm text-gray-700">Baru</span>
+            <span className="text-xs text-gray-500 ml-auto">
+              ({ebooks.filter(e => e.is_new).length})
+            </span>
+          </label>
+        </div>
+      </div>
+
+      {/* Active Filters Display */}
       {selectedFilters.length > 0 && (
-        <div>
-          <h4 className="font-semibold text-gray-900 mb-3">Filter Aktif:</h4>
+        <div className="border-t pt-4">
+          <h3 className="text-sm font-medium text-gray-700 mb-3">Filter Aktif</h3>
           <div className="flex flex-wrap gap-2">
             {selectedFilters.map((filter) => (
               <span
                 key={filter}
-                className="inline-flex items-center gap-2 bg-emerald-100 text-emerald-700 px-3 py-1.5 rounded-full text-sm font-medium"
+                className="bg-emerald-100 text-emerald-700 px-2 py-1 rounded-full text-xs flex items-center gap-1"
               >
                 {filter}
                 <button
-                  onClick={() => toggleFilter(filter)}
+                  onClick={() => handleFilterToggle(filter)}
                   className="hover:text-emerald-900"
                 >
-                  <svg className="w-4 h-4" fill="currentColor" viewBox="0 0 20 20">
-                    <path fillRule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clipRule="evenodd" />
-                  </svg>
+                  ×
                 </button>
               </span>
             ))}

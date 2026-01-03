@@ -1,5 +1,5 @@
 // middleware.ts
-import { createServerClient } from "@supabase/ssr";
+import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 export async function middleware(req: NextRequest) {
@@ -9,44 +9,155 @@ export async function middleware(req: NextRequest) {
     },
   });
 
+  // Create Supabase client
   const supabase = createServerClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
     process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
     {
       cookies: {
-        getAll() {
-          return req.cookies.getAll();
+        get(name: string) {
+          return req.cookies.get(name)?.value;
         },
-        setAll(cookiesToSet) {
-          cookiesToSet.forEach(({ name, value, options }) => {
-            res.cookies.set(name, value, options);
+        set(name: string, value: string, options: CookieOptions) {
+          res.cookies.set({
+            name,
+            value,
+            ...options,
+            sameSite: "lax",
+            path: "/",
+            httpOnly: true,
+            secure: process.env.NODE_ENV === "production",
+          });
+        },
+        remove(name: string, options: CookieOptions) {
+          res.cookies.set({
+            name,
+            value: "",
+            ...options,
+            sameSite: "lax",
+            path: "/",
+            httpOnly: true,
+            secure: process.env.NODE_ENV === "production",
+            maxAge: 0,
           });
         },
       },
     }
   );
 
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
+  const pathname = req.nextUrl.pathname;
 
-  // Jika user sudah login dan mencoba akses halaman auth, redirect ke dashboard
+  // Skip middleware for static files and API routes
   if (
-    session &&
-    (req.nextUrl.pathname.startsWith("/auth/login") ||
-      req.nextUrl.pathname.startsWith("/auth/register"))
+    pathname.startsWith("/_next") ||
+    pathname.startsWith("/api") ||
+    pathname.startsWith("/static") ||
+    pathname.includes(".")
   ) {
-    return NextResponse.redirect(new URL("/dashboard", req.url));
+    return res;
   }
 
-  // Jika user belum login dan mencoba akses dashboard, redirect ke login
-  if (!session && req.nextUrl.pathname.startsWith("/dashboard")) {
-    return NextResponse.redirect(new URL("/auth/login", req.url));
+  try {
+    // Get session with error handling
+    const {
+      data: { session },
+      error,
+    } = await supabase.auth.getSession();
+
+    console.log("=== MIDDLEWARE ===");
+    console.log("Path:", pathname);
+    console.log("Has Session:", !!session);
+    console.log("Session Error:", error?.message);
+
+    const isAuthenticated = !!session;
+    const userRole = session?.user?.user_metadata?.role || "customer";
+
+    // Public routes
+    const publicRoutes = [
+      "/",
+      "/auth/login",
+      "/auth/register",
+      "/auth/callback",
+      "/auth/forgot-password",
+      "/auth/reset-password",
+      "/books",
+      "/categories",
+      "/about",
+      "/contact",
+      "/privacy",
+      "/terms",
+    ];
+
+    // Protected routes
+    const protectedRoutes = [
+      "/dashboard",
+      "/profile",
+      "/purchases",
+      "/checkout",
+    ];
+    const adminRoutes = ["/admin"];
+
+    // Handle auth callback - no checks needed
+    if (pathname.startsWith("/auth/callback")) {
+      console.log("Auth callback route - allowing access");
+      return res;
+    }
+
+    // Redirect authenticated users away from auth pages
+    if (
+      isAuthenticated &&
+      (pathname.startsWith("/auth/login") ||
+        pathname.startsWith("/auth/register"))
+    ) {
+      console.log(
+        "Authenticated user trying to access auth page, redirecting to dashboard"
+      );
+      return NextResponse.redirect(new URL("/dashboard", req.url));
+    }
+
+    // Check if route is protected
+    const isProtectedRoute = protectedRoutes.some((route) =>
+      pathname.startsWith(route)
+    );
+    const isAdminRoute = adminRoutes.some((route) =>
+      pathname.startsWith(route)
+    );
+    const isPublicRoute = publicRoutes.some((route) =>
+      pathname.startsWith(route)
+    );
+
+    // Handle protected routes
+    if (isProtectedRoute || isAdminRoute) {
+      if (!isAuthenticated) {
+        console.log("Unauthenticated access to protected route:", pathname);
+
+        // Store attempted URL for redirect after login
+        const loginUrl = new URL("/auth/login", req.url);
+        loginUrl.searchParams.set("redirect", pathname);
+
+        return NextResponse.redirect(loginUrl);
+      }
+
+      // Check admin routes
+      if (isAdminRoute && userRole !== "admin") {
+        console.log("Non-admin user trying to access admin route:", pathname);
+        return NextResponse.redirect(new URL("/dashboard", req.url));
+      }
+    }
+
+    // Allow public routes
+    if (isPublicRoute) {
+      return res;
+    }
+  } catch (error) {
+    console.error("Middleware error:", error);
   }
 
   return res;
 }
 
 export const config = {
-  matcher: ["/dashboard/:path*", "/auth/:path*"],
+  matcher: [
+    "/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp)$).*)",
+  ],
 };

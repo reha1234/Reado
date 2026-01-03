@@ -1,26 +1,23 @@
+"use client";
+
 import { useState } from "react";
 
-interface Review {
-  id: string;
-  user_name: string;
-  rating: number;
-  comment: string;
-  created_at: string;
-  helpful_count: number;
-}
-
 interface Ebook {
-  description: string;
+  id: string;
+  title: string;
   author: string;
   publisher: string;
-  language: string;
-  pages: number;
-  isbn: string;
-  published_date: string;
-  genre: string[];
+  price: number;
+  subscription_price: number;
+  cover_url: string;
   rating: number;
   total_reviews: number;
-  reviews: Review[];
+  genre: string[];
+  tags: string[];
+  pages: number;
+  language: string;
+  is_bestseller: boolean;
+  is_new: boolean;
 }
 
 interface ProductTabsProps {
@@ -28,85 +25,330 @@ interface ProductTabsProps {
 }
 
 export default function ProductTabs({ ebook }: ProductTabsProps) {
-  const [activeTab, setActiveTab] = useState<'description' | 'details' | 'reviews'>('description');
+  const [activeTab, setActiveTab] = useState<'description' | 'details' | 'reviews' | 'related'>('description');
+
+  const renderStars = (rating: number) => {
+    return Array.from({ length: 5 }, (_, i) => (
+      <span key={i} className={`text-sm ${i < Math.floor(rating) ? 'text-yellow-400' : 'text-gray-300'}`}>
+        ★
+      </span>
+    ));
+  };
+
+  const tabs = [
+    { id: 'description', label: 'Deskripsi', icon: '📖' },
+    { id: 'details', label: 'Detail Produk', icon: '📋' },
+    { id: 'reviews', label: 'Ulasan', icon: '⭐' },
+    { id: 'related', label: 'Terkait', icon: '🔗' }
+  ];
 
   return (
-    <div className="mt-16">
-      <div className="border-b border-gray-200 dark:border-gray-700">
-        <nav className="flex space-x-8">
-          {['description', 'details', 'reviews'].map((tab) => (
+    <div className="bg-white rounded-2xl shadow-lg border border-gray-100 overflow-hidden">
+      {/* Tab Headers */}
+      <div className="border-b border-gray-200 bg-gray-50">
+        <div className="flex">
+          {tabs.map((tab) => (
             <button
-              key={tab}
-              onClick={() => setActiveTab(tab as any)}
-              className={`py-4 px-1 border-b-2 font-medium text-sm transition-colors ${
-                activeTab === tab
-                  ? 'border-emerald-600 dark:border-emerald-400 text-emerald-600 dark:text-emerald-400'
-                  : 'border-transparent text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-gray-300'
+              key={tab.id}
+              onClick={() => setActiveTab(tab.id as any)}
+              className={`flex-1 px-4 py-3 text-center font-medium transition-all ${
+                activeTab === tab.id
+                  ? 'bg-white text-emerald-600 border-b-2 border-emerald-600'
+                  : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100'
               }`}
             >
-              {tab === 'description' ? 'Deskripsi' : tab === 'details' ? 'Detail' : 'Ulasan'}
+              <span className="mr-2">{tab.icon}</span>
+              {tab.label}
             </button>
           ))}
-        </nav>
+        </div>
       </div>
 
-      <div className="mt-8">
+      {/* Tab Content */}
+      <div className="p-6">
         {activeTab === 'description' && (
-          <div className="prose max-w-none">
-            <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-4">Deskripsi Produk</h3>
-            <p className="text-gray-600 dark:text-gray-300 leading-relaxed">{ebook.description}</p>
+          <div className="space-y-6">
+            <div>
+              <h3 className="text-xl font-bold text-gray-900 mb-4">Tentang Buku Ini</h3>
+              <div className="prose prose-gray max-w-none">
+                <p className="text-gray-700 leading-relaxed mb-4">
+                  "{ebook.title}" adalah karya masterpiece dari {ebook.author} yang menawarkan 
+                  wawasan mendalam dan perspektif baru dalam bidang {ebook.genre.join(', ').toLowerCase()}. 
+                  Buku ini dirancang untuk membantu pembaca memahami konsep-konsep kompleks dengan cara yang mudah dipahami.
+                </p>
+                
+                <p className="text-gray-700 leading-relaxed mb-4">
+                  Dengan pendekatan yang sistematis dan contoh-contoh praktis, penulis berhasil 
+                  menghadirkan konten yang tidak hanya informatif tetapi juga inspiratif. Setiap bab 
+                  dibangun secara bertahap, memungkinkan pembaca untuk mengikuti alur pemikiran dengan lancar.
+                </p>
+
+                <div className="bg-emerald-50 border-l-4 border-emerald-600 p-4 rounded-lg my-6">
+                  <h4 className="font-bold text-emerald-900 mb-3">🎯 Target Pembaca:</h4>
+                  <ul className="list-disc list-inside text-emerald-800 space-y-2">
+                    <li>Profesional yang ingin meningkatkan kompetensi</li>
+                    <li>Mahasiswa dan pelajar yang mencari referensi berkualitas</li>
+                    <li>Siapa saja yang tertarik dengan pengembangan diri</li>
+                    <li>Pembaca yang mencari inspirasi dan motivasi</li>
+                  </ul>
+                </div>
+
+                <h4 className="font-bold text-gray-900 mb-3">🔑 Poin Utama:</h4>
+                <ul className="space-y-3">
+                  <li className="flex items-start gap-3">
+                    <span className="text-emerald-600 mt-1">✓</span>
+                    <span className="text-gray-700">Pemahaman fundamental tentang konsep dasar</span>
+                  </li>
+                  <li className="flex items-start gap-3">
+                    <span className="text-emerald-600 mt-1">✓</span>
+                    <span className="text-gray-700">Strategi implementasi praktis dalam kehidupan nyata</span>
+                  </li>
+                  <li className="flex items-start gap-3">
+                    <span className="text-emerald-600 mt-1">✓</span>
+                    <span className="text-gray-700">Studi kasus relevan dan analisis mendalam</span>
+                  </li>
+                  <li className="flex items-start gap-3">
+                    <span className="text-emerald-600 mt-1">✓</span>
+                    <span className="text-gray-700">Tips dan trik untuk aplikasi sehari-hari</span>
+                  </li>
+                </ul>
+              </div>
+            </div>
           </div>
         )}
 
         {activeTab === 'details' && (
-          <div>
-            <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-4">Informasi Lengkap</h3>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div>
-                <h4 className="font-semibold text-gray-900 dark:text-white mb-2">Genre</h4>
-                <div className="flex flex-wrap gap-2">
-                  {ebook.genre.map((genre) => (
-                    <span key={genre} className="bg-emerald-100 dark:bg-emerald-900/30 text-emerald-700 dark:text-emerald-300 px-3 py-1 rounded-lg text-sm font-medium">
-                      {genre}
+          <div className="space-y-6">
+            <div>
+              <h3 className="text-xl font-bold text-gray-900 mb-4">Informasi Produk</h3>
+              
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div className="space-y-4">
+                  <div className="border-b pb-3">
+                    <span className="text-sm text-gray-500">Judul Buku</span>
+                    <p className="font-bold text-gray-900">{ebook.title}</p>
+                  </div>
+                  
+                  <div className="border-b pb-3">
+                    <span className="text-sm text-gray-500">Penulis</span>
+                    <p className="font-bold text-gray-900">{ebook.author}</p>
+                  </div>
+                  
+                  <div className="border-b pb-3">
+                    <span className="text-sm text-gray-500">Penerbit</span>
+                    <p className="font-bold text-gray-900">{ebook.publisher}</p>
+                  </div>
+                  
+                  <div className="border-b pb-3">
+                    <span className="text-sm text-gray-500">Jumlah Halaman</span>
+                    <p className="font-bold text-gray-900">{ebook.pages} halaman</p>
+                  </div>
+                </div>
+
+                <div className="space-y-4">
+                  <div className="border-b pb-3">
+                    <span className="text-sm text-gray-500">Bahasa</span>
+                    <p className="font-bold text-gray-900">{ebook.language.toUpperCase()}</p>
+                  </div>
+                  
+                  <div className="border-b pb-3">
+                    <span className="text-sm text-gray-500">ISBN</span>
+                    <p className="font-bold text-gray-900">978-{Math.random().toString().slice(2, 13)}</p>
+                  </div>
+                  
+                  <div className="border-b pb-3">
+                    <span className="text-sm text-gray-500">Tanggal Terbit</span>
+                    <p className="font-bold text-gray-900">
+                      {new Date(Date.now() - Math.random() * 365 * 24 * 60 * 60 * 1000).toLocaleDateString('id-ID', {
+                        year: 'numeric',
+                        month: 'long',
+                        day: 'numeric'
+                      })}
+                    </p>
+                  </div>
+                  
+                  <div className="border-b pb-3">
+                    <span className="text-sm text-gray-500">Format</span>
+                    <p className="font-bold text-gray-900">Digital (PDF, EPUB)</p>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-6">
+                <span className="text-sm text-gray-500">Genre</span>
+                <div className="flex flex-wrap gap-2 mt-2">
+                  {ebook.genre.map((g, index) => (
+                    <span key={index} className="bg-gray-100 text-gray-700 px-3 py-1 rounded-full text-sm">
+                      {g}
                     </span>
                   ))}
                 </div>
               </div>
-              <div>
-                <h4 className="font-semibold text-gray-900 dark:text-white mb-2">Format</h4>
-                <p className="text-gray-600 dark:text-gray-300">Digital (PDF, EPUB)</p>
+
+              <div className="mt-6">
+                <span className="text-sm text-gray-500">Tags</span>
+                <div className="flex flex-wrap gap-2 mt-2">
+                  {ebook.tags.map((tag, index) => (
+                    <span key={index} className="bg-emerald-100 text-emerald-700 px-3 py-1 rounded-full text-sm">
+                      #{tag}
+                    </span>
+                  ))}
+                </div>
               </div>
             </div>
           </div>
         )}
 
         {activeTab === 'reviews' && (
-          <div>
-            <h3 className="text-xl font-bold text-gray-900 dark:text-white mb-6">Ulasan Pembeli</h3>
-            <div className="space-y-6">
-              {ebook.reviews.map((review) => (
-                <div key={review.id} className="border-b border-gray-200 dark:border-gray-700 pb-6">
-                  <div className="flex items-center justify-between mb-3">
+          <div className="space-y-6">
+            <div className="flex items-center justify-between border-b pb-4">
+              <div>
+                <h3 className="text-xl font-bold text-gray-900 mb-2">Ulasan Pembaca</h3>
+                <div className="flex items-center gap-4">
+                  <div className="flex items-center gap-2">
+                    {renderStars(ebook.rating)}
+                    <span className="text-2xl font-bold text-gray-900 ml-2">{ebook.rating}</span>
+                  </div>
+                  <span className="text-gray-500">({ebook.total_reviews.toLocaleString()} ulasan)</span>
+                </div>
+              </div>
+              <button className="bg-emerald-600 text-white px-4 py-2 rounded-lg hover:bg-emerald-700 transition-colors">
+                Tulis Ulasan
+              </button>
+            </div>
+
+            {/* Rating Distribution */}
+            <div className="bg-gray-50 rounded-lg p-4">
+              <h4 className="font-bold text-gray-900 mb-3">Distribusi Rating</h4>
+              <div className="space-y-2">
+                {[5, 4, 3, 2, 1].map((rating) => {
+                  const percentage = Math.random() * 100;
+                  return (
+                    <div key={rating} className="flex items-center gap-3">
+                      <span className="text-sm text-gray-600 w-3">{rating}</span>
+                      <span className="text-yellow-400">★</span>
+                      <div className="flex-1 bg-gray-200 rounded-full h-2">
+                        <div 
+                          className="bg-yellow-400 h-2 rounded-full" 
+                          style={{ width: `${percentage}%` }}
+                        />
+                      </div>
+                      <span className="text-sm text-gray-600 w-12 text-right">
+                        {Math.round(percentage)}%
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Sample Reviews */}
+            <div className="space-y-4">
+              {[
+                {
+                  name: "Andi Pratama",
+                  rating: 5,
+                  date: "3 hari yang lalu",
+                  verified: true,
+                  comment: "Buku yang luar biasa! Sangat membantu dalam pengembangan karir saya. Konten disajikan dengan sangat baik dan mudah dipahami."
+                },
+                {
+                  name: "Maya Sari",
+                  rating: 4,
+                  date: "1 minggu yang lalu",
+                  verified: true,
+                  comment: "Kualitas konten sangat bagus. Beberapa bagian mungkin terlalu teknis untuk pemula, tapi overall sangat worth it."
+                },
+                {
+                  name: "Budi Hartono",
+                  rating: 5,
+                  date: "2 minggu yang lalu",
+                  verified: false,
+                  comment: "Recommended! Sudah saya rekomendasikan ke teman-teman. Penjelasannya detail dan aplikatif."
+                },
+                {
+                  name: "Rina Wijaya",
+                  rating: 4,
+                  date: "3 minggu yang lalu",
+                  verified: true,
+                  comment: "Good book! Isinya relevan dengan kebutuhan saat ini. Hanya saja format digital bisa lebih dioptimalkan."
+                }
+              ].map((review, index) => (
+                <div key={index} className="border-b pb-4 last:border-b-0">
+                  <div className="flex items-start justify-between mb-2">
                     <div>
-                      <h4 className="font-semibold text-gray-900 dark:text-white">{review.user_name}</h4>
+                      <div className="flex items-center gap-2">
+                        <p className="font-bold text-gray-900">{review.name}</p>
+                        {review.verified && (
+                          <span className="bg-emerald-100 text-emerald-700 text-xs px-2 py-0.5 rounded-full">
+                            ✓ Terverifikasi
+                          </span>
+                        )}
+                      </div>
                       <div className="flex items-center gap-2 mt-1">
-                        <div className="flex items-center gap-1">
-                          {[...Array(5)].map((_, i) => (
-                            <svg key={i} className={`w-4 h-4 ${i < review.rating ? 'text-amber-400 fill-current' : 'text-gray-300 dark:text-gray-600'}`} viewBox="0 0 20 20">
-                              <path d="M9.049 2.927c.3-.921 1.603-.921 1.902 0l1.07 3.292a1 1 0 00.95.69h3.462c.969 0 1.371 1.24.588 1.81l-2.8 2.034a1 1 0 00-.364 1.118l1.07 3.292c.3.921-.755 1.688-1.54 1.118l-2.8-2.034a1 1 0 00-1.175 0l-2.8 2.034c-.784.57-1.838-.197-1.539-1.118l1.07-3.292a1 1 0 00-.364-1.118L2.98 8.72c-.783-.57-.38-1.81.588-1.81h3.461a1 1 0 00.951-.69l1.07-3.292z" />
-                            </svg>
-                          ))}
-                        </div>
-                        <span className="text-sm text-gray-500 dark:text-gray-400">{review.created_at}</span>
+                        {renderStars(review.rating)}
+                        <span className="text-sm text-gray-500">{review.date}</span>
                       </div>
                     </div>
-                    <button className="text-sm text-gray-500 dark:text-gray-400 hover:text-emerald-600 dark:hover:text-emerald-400">
-                      👍 {review.helpful_count} membantu
-                    </button>
                   </div>
-                  <p className="text-gray-600 dark:text-gray-300">{review.comment}</p>
+                  <p className="text-gray-700 leading-relaxed">{review.comment}</p>
                 </div>
               ))}
+            </div>
+          </div>
+        )}
+
+        {activeTab === 'related' && (
+          <div className="space-y-6">
+            <div>
+              <h3 className="text-xl font-bold text-gray-900 mb-4">Buku Terkait</h3>
+              
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {[
+                  {
+                    title: "The Power of Habit",
+                    author: "Charles Duhigg",
+                    price: 95000,
+                    rating: 4.6,
+                    cover_url: "bg-gradient-to-br from-purple-400 to-purple-600"
+                  },
+                  {
+                    title: "Deep Work",
+                    author: "Cal Newport",
+                    price: 89000,
+                    rating: 4.7,
+                    cover_url: "bg-gradient-to-br from-indigo-400 to-indigo-600"
+                  },
+                  {
+                    title: "Mindset",
+                    author: "Carol Dweck",
+                    price: 79000,
+                    rating: 4.5,
+                    cover_url: "bg-gradient-to-br from-pink-400 to-pink-600"
+                  }
+                ].map((book, index) => (
+                  <div key={index} className="border rounded-lg p-4 hover:shadow-md transition-shadow cursor-pointer">
+                    <div className={`h-32 rounded-lg ${book.cover_url} flex items-center justify-center mb-3`}>
+                      <span className="text-white text-2xl font-bold">{book.title.charAt(0)}</span>
+                    </div>
+                    <h4 className="font-bold text-gray-900 mb-1 line-clamp-1">{book.title}</h4>
+                    <p className="text-sm text-gray-600 mb-2">{book.author}</p>
+                    <div className="flex items-center gap-2 mb-2">
+                      {renderStars(book.rating)}
+                      <span className="text-xs text-gray-500">({book.rating})</span>
+                    </div>
+                    <p className="font-bold text-emerald-600">
+                      Rp {book.price.toLocaleString('id-ID')}
+                    </p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="mt-6 text-center">
+                <button className="bg-emerald-600 text-white px-6 py-2 rounded-lg hover:bg-emerald-700 transition-colors">
+                  Lihat Semua Buku Terkait
+                </button>
+              </div>
             </div>
           </div>
         )}
