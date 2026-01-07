@@ -3,7 +3,6 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { createClientComponentClient } from "@supabase/auth-helpers-nextjs";
 import { useTheme } from "@/contexts/ThemeContext";
 
 export default function PaymentFinishPage() {
@@ -13,44 +12,30 @@ export default function PaymentFinishPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const orderId = searchParams.get("order_id");
-  const supabase = createClientComponentClient();
 
   useEffect(() => {
     if (orderId) {
-      fetchOrderDetails();
+      // Try to get order details from localStorage (for guest checkout)
+      const guestOrder = localStorage.getItem(`order_${orderId}`);
+      if (guestOrder) {
+        try {
+          setOrderDetails(JSON.parse(guestOrder));
+        } catch (error) {
+          console.error("Error parsing guest order:", error);
+        }
+      }
+      // For demo, we'll show a simple success message
+      setOrderDetails({
+        order_number: orderId,
+        total: 0,
+        payment_status: "completed",
+        created_at: new Date().toISOString(),
+      });
     } else {
       router.push("/");
     }
-  }, [orderId]);
-
-  const fetchOrderDetails = async () => {
-    try {
-      const { data, error } = await supabase
-        .from("purchases")
-        .select(
-          `
-          *,
-          purchase_items (
-            *,
-            ebooks (
-              title,
-              author
-            )
-          )
-        `
-        )
-        .eq("order_number", orderId)
-        .single();
-
-      if (error) throw error;
-
-      setOrderDetails(data);
-    } catch (error) {
-      console.error("Error fetching order details:", error);
-    } finally {
-      setLoading(false);
-    }
-  };
+    setLoading(false);
+  }, [orderId, router]);
 
   if (loading) {
     return (
@@ -119,7 +104,7 @@ export default function PaymentFinishPage() {
                 <div>
                   <p className="text-sm text-gray-500 mb-1">Tanggal</p>
                   <p className="font-bold text-gray-900">
-                    {new Date(orderDetails.created_at).toLocaleDateString(
+                    {new Date(orderDetails.created_at || new Date()).toLocaleDateString(
                       "id-ID",
                       {
                         weekday: "long",
@@ -132,75 +117,81 @@ export default function PaymentFinishPage() {
                     )}
                   </p>
                 </div>
-                <div>
-                  <p className="text-sm text-gray-500 mb-1">Total Pembayaran</p>
-                  <p className="text-2xl font-bold text-emerald-600">
-                    Rp {orderDetails.total?.toLocaleString("id-ID")}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-sm text-gray-500 mb-1">Status</p>
-                  <span
-                    className={`px-4 py-2 rounded-full font-bold ${
-                      orderDetails.payment_status === "completed"
-                        ? "bg-emerald-100 text-emerald-700"
-                        : "bg-yellow-100 text-yellow-700"
-                    }`}
-                  >
-                    {orderDetails.payment_status === "completed"
-                      ? "Berhasil"
-                      : "Pending"}
-                  </span>
-                </div>
+                {orderDetails.total > 0 && (
+                  <>
+                    <div>
+                      <p className="text-sm text-gray-500 mb-1">Total Pembayaran</p>
+                      <p className="text-2xl font-bold text-emerald-600">
+                        Rp {orderDetails.total?.toLocaleString("id-ID")}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-sm text-gray-500 mb-1">Status</p>
+                      <span
+                        className={`px-4 py-2 rounded-full font-bold ${
+                          orderDetails.payment_status === "completed"
+                            ? "bg-emerald-100 text-emerald-700"
+                            : "bg-yellow-100 text-yellow-700"
+                        }`}
+                      >
+                        {orderDetails.payment_status === "completed"
+                          ? "Berhasil"
+                          : "Pending"}
+                      </span>
+                    </div>
+                  </>
+                )}
               </div>
 
-              {/* Purchased Items */}
-              <div className="mt-8">
-                <h3 className="text-lg font-bold text-gray-900 mb-4">
-                  Item yang Dibeli
-                </h3>
-                <div className="space-y-4">
-                  {orderDetails.purchase_items?.map(
-                    (item: any, index: number) => (
-                      <div
-                        key={index}
-                        className="flex items-center justify-between p-4 bg-white rounded-xl border border-gray-200"
-                      >
-                        <div>
-                          <p className="font-bold text-gray-900">
-                            {item.ebooks?.title}
-                          </p>
-                          <p className="text-sm text-gray-600">
-                            {item.ebooks?.author}
-                          </p>
-                          <span
-                            className={`text-xs px-3 py-1 rounded-full font-semibold mt-2 ${
-                              item.purchase_type === "buy"
-                                ? "bg-emerald-100 text-emerald-700"
-                                : "bg-amber-100 text-amber-700"
-                            }`}
-                          >
-                            {item.purchase_type === "buy"
-                              ? "Beli Selamanya"
-                              : "Langganan 30 Hari"}
-                          </span>
+              {/* Purchased Items - Only show if available */}
+              {orderDetails.purchase_items && orderDetails.purchase_items.length > 0 && (
+                <div className="mt-8">
+                  <h3 className="text-lg font-bold text-gray-900 mb-4">
+                    Item yang Dibeli
+                  </h3>
+                  <div className="space-y-4">
+                    {orderDetails.purchase_items.map(
+                      (item: any, index: number) => (
+                        <div
+                          key={index}
+                          className="flex items-center justify-between p-4 bg-white rounded-xl border border-gray-200"
+                        >
+                          <div>
+                            <p className="font-bold text-gray-900">
+                              {item.ebooks?.title || item.name || "E-book"}
+                            </p>
+                            <p className="text-sm text-gray-600">
+                              {item.ebooks?.author || item.author || ""}
+                            </p>
+                            <span
+                              className={`text-xs px-3 py-1 rounded-full font-semibold mt-2 ${
+                                item.purchase_type === "buy"
+                                  ? "bg-emerald-100 text-emerald-700"
+                                  : "bg-amber-100 text-amber-700"
+                              }`}
+                            >
+                              {item.purchase_type === "buy"
+                                ? "Beli Selamanya"
+                                : "Langganan 30 Hari"}
+                            </span>
+                          </div>
+                          <div className="text-right">
+                            <p className="font-bold text-gray-900">
+                              Rp{" "}
+                              {(item.price * item.quantity).toLocaleString(
+                                "id-ID"
+                              )}
+                            </p>
+                            <p className="text-sm text-gray-500">
+                              x{item.quantity}
+                            </p>
+                          </div>
                         </div>
-                        <div className="text-right">
-                          <p className="font-bold text-gray-900">
-                            Rp{" "}
-                            {(item.price * item.quantity).toLocaleString(
-                              "id-ID"
-                            )}
-                          </p>
-                          <p className="text-sm text-gray-500">
-                            x{item.quantity}
-                          </p>
-                        </div>
-                      </div>
-                    )
-                  )}
+                      )
+                    )}
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           )}
 

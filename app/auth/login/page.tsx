@@ -3,9 +3,13 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { getSupabaseClient } from "@/lib/supabase/singleton";
+import { createClient } from "@/app/utils/supabase/client";
+import { useScaleFix } from "@/app/hooks/useScaleFix";
 
 export default function LoginPage() {
+  // Fix untuk icon scaling issue
+  useScaleFix();
+  
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
@@ -19,7 +23,7 @@ export default function LoginPage() {
 
   const router = useRouter();
   const searchParams = useSearchParams();
-  const supabase = getSupabaseClient();
+  const supabase = createClient();
 
   useEffect(() => {
     setIsClient(true);
@@ -124,10 +128,81 @@ export default function LoginPage() {
     checkAuth();
   }, [searchParams, router, supabase.auth, isClient]);
 
+  const handleClearSession = async () => {
+    try {
+      await supabase.auth.signOut();
+      localStorage.clear();
+      sessionStorage.clear();
+      setDebugInfo(null);
+      alert("Session cleared. Please refresh the page.");
+      router.refresh();
+    } catch (error) {
+      console.error("Error clearing session:", error);
+      alert("Error clearing session");
+    }
+  };
+
+  const handleEmailLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoading(true);
+    setError("");
+
+    try {
+      const { data, error } = await supabase.auth.signInWithPassword({
+        email,
+        password,
+      });
+
+      if (error) {
+        if (error.message.includes("Invalid login credentials")) {
+          setError("Email atau password salah");
+        } else if (error.message.includes("Email not confirmed")) {
+          setError("Email belum diverifikasi. Silakan cek email Anda.");
+        } else {
+          setError(error.message || "Terjadi kesalahan saat login");
+        }
+        return;
+      }
+
+      if (data.user) {
+        // Save email if remember me is checked
+        if (rememberMe) {
+          localStorage.setItem("rememberedEmail", email);
+        } else {
+          localStorage.removeItem("rememberedEmail");
+        }
+
+        // Redirect to dashboard or the redirect URL from search params
+        const redirectTo = searchParams.get("redirect") || "/dashboard";
+        router.push(redirectTo);
+      }
+    } catch (error: any) {
+      console.error("Login error:", error);
+      setError(error.message || "Terjadi kesalahan saat login");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const handleGoogleLogin = async () => {
     try {
       setGoogleLoading(true);
       setError("");
+
+      // Clear any existing PKCE storage to prevent conflicts
+      if (typeof window !== 'undefined') {
+        // Clear Supabase auth storage
+        const supabaseStorageKeys = Object.keys(localStorage).filter(key => 
+          key.startsWith('sb-') || key.startsWith('supabase.')
+        );
+        supabaseStorageKeys.forEach(key => localStorage.removeItem(key));
+        
+        // Clear sessionStorage as well
+        const supabaseSessionKeys = Object.keys(sessionStorage).filter(key => 
+          key.startsWith('sb-') || key.startsWith('supabase.')
+        );
+        supabaseSessionKeys.forEach(key => sessionStorage.removeItem(key));
+      }
 
       const origin = window.location.origin;
       const redirectTo = `${origin}/auth/callback`;
@@ -142,6 +217,7 @@ export default function LoginPage() {
             access_type: "offline",
             prompt: "consent",
           },
+          skipBrowserRedirect: false,
         },
       });
 
@@ -156,9 +232,16 @@ export default function LoginPage() {
       if (error.message?.includes("popup")) {
         errorMessage =
           "Popup diblok oleh browser. Izinkan popup untuk website ini";
-      } else if (error.code === "bad_code_verifier") {
+      } else if (error.code === "bad_code_verifier" || error.message?.includes("code challenge") || error.message?.includes("code verifier")) {
         errorMessage =
-          "Sesi login telah kedaluwarsa. Silakan tutup browser dan coba lagi";
+          "Sesi login telah kedaluwarsa. Silakan refresh halaman dan coba lagi";
+        // Clear storage on PKCE error
+        if (typeof window !== 'undefined') {
+          const supabaseStorageKeys = Object.keys(localStorage).filter(key => 
+            key.startsWith('sb-') || key.startsWith('supabase.')
+          );
+          supabaseStorageKeys.forEach(key => localStorage.removeItem(key));
+        }
       } else if (error.message?.includes("PKCE")) {
         errorMessage =
           "Masalah autentikasi. Silakan refresh halaman dan coba lagi";

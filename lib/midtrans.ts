@@ -1,20 +1,47 @@
 // Midtrans configuration and utilities
 // Install: npm install midtrans-client
+//
+// ENVIRONMENT VARIABLES REQUIRED:
+// For Sandbox (Development/Testing):
+//   MIDTRANS_IS_PRODUCTION=false (or leave unset)
+//   NEXT_PUBLIC_MIDTRANS_IS_PRODUCTION=false (or leave unset)
+//   MIDTRANS_SERVER_KEY=REMOVED
+//   NEXT_PUBLIC_MIDTRANS_CLIENT_KEY=your-sandbox-client-key (from Midtrans dashboard)
+//
+// For Production:
+//   MIDTRANS_IS_PRODUCTION=true
+//   NEXT_PUBLIC_MIDTRANS_IS_PRODUCTION=true
+//   MIDTRANS_SERVER_KEY=REMOVED
+//   NEXT_PUBLIC_MIDTRANS_CLIENT_KEY=your-production-client-key
 
 const midtransClient = require('midtrans-client');
 
-// Create Snap API instance
+// Determine if we're in production mode (defaults to sandbox/false if not explicitly 'true')
+const isProduction = process.env.MIDTRANS_IS_PRODUCTION === 'true';
+
+// Validate required environment variables
+if (!process.env.MIDTRANS_SERVER_KEY) {
+  console.warn('⚠️ MIDTRANS_SERVER_KEY is not set. Payment functionality will not work.');
+}
+
+if (!process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY) {
+  console.warn('⚠️ NEXT_PUBLIC_MIDTRANS_CLIENT_KEY is not set. Payment functionality will not work.');
+}
+
+// Create Snap API instance (SERVER-SIDE ONLY - NO CLIENT KEY!)
+// Client key should NEVER be used in server-side code
 export const snap = new midtransClient.Snap({
-  isProduction: process.env.MIDTRANS_IS_PRODUCTION === 'true',
-  serverKey: process.env.MIDTRANS_SERVER_KEY,
-  clientKey: process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY,
+  isProduction: isProduction,
+  serverKey: process.env.MIDTRANS_SERVER_KEY || '',
+  // NOTE: clientKey is NOT needed for server-side Snap instance
+  // Client key is only used in frontend JavaScript
 });
 
-// Create Core API instance (untuk refund, dll)
+// Create Core API instance (SERVER-SIDE ONLY - NO CLIENT KEY!)
 export const core = new midtransClient.CoreApi({
-  isProduction: process.env.MIDTRANS_IS_PRODUCTION === 'true',
-  serverKey: process.env.MIDTRANS_SERVER_KEY,
-  clientKey: process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY,
+  isProduction: isProduction,
+  serverKey: process.env.MIDTRANS_SERVER_KEY || '',
+  // NOTE: clientKey is NOT needed for server-side Core API instance
 });
 
 // Transaction interface

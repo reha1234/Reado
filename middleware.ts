@@ -58,19 +58,21 @@ export async function middleware(req: NextRequest) {
   }
 
   try {
-    // Get session with error handling
+    // Use getUser() instead of getSession() for better security and fresh user data
+    // getSession() may return stale data, getUser() always fetches fresh user from server
     const {
-      data: { session },
+      data: { user },
       error,
-    } = await supabase.auth.getSession();
+    } = await supabase.auth.getUser();
 
     console.log("=== MIDDLEWARE ===");
     console.log("Path:", pathname);
-    console.log("Has Session:", !!session);
-    console.log("Session Error:", error?.message);
+    console.log("Has User:", !!user);
+    console.log("User Email:", user?.email);
+    console.log("Auth Error:", error?.message);
 
-    const isAuthenticated = !!session;
-    const userRole = session?.user?.user_metadata?.role || "customer";
+    const isAuthenticated = !!user;
+    const userRole = user?.user_metadata?.role || "customer";
 
     // Public routes
     const publicRoutes = [
@@ -86,6 +88,10 @@ export async function middleware(req: NextRequest) {
       "/contact",
       "/privacy",
       "/terms",
+      // Payment routes - must be public for Midtrans callbacks
+      "/payment/finish",
+      "/payment/error",
+      "/payment/pending",
     ];
 
     // Protected routes
@@ -103,17 +109,18 @@ export async function middleware(req: NextRequest) {
       return res;
     }
 
-    // Redirect authenticated users away from auth pages
-    if (
-      isAuthenticated &&
-      (pathname.startsWith("/auth/login") ||
-        pathname.startsWith("/auth/register"))
-    ) {
-      console.log(
-        "Authenticated user trying to access auth page, redirecting to dashboard"
-      );
-      return NextResponse.redirect(new URL("/dashboard", req.url));
-    }
+    // Allow access to auth pages even when authenticated (users can manually log out if needed)
+    // Commented out redirect to allow testing/login as different users
+    // if (
+    //   isAuthenticated &&
+    //   (pathname.startsWith("/auth/login") ||
+    //     pathname.startsWith("/auth/register"))
+    // ) {
+    //   console.log(
+    //     "Authenticated user trying to access auth page, redirecting to dashboard"
+    //   );
+    //   return NextResponse.redirect(new URL("/dashboard", req.url));
+    // }
 
     // Check if route is protected
     const isProtectedRoute = protectedRoutes.some((route) =>

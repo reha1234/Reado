@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useTheme } from "@/contexts/ThemeContext";
+import { useScaleFix } from "@/app/hooks/useScaleFix";
 
 interface CartItem {
   id: string;
@@ -20,6 +21,9 @@ interface CartItem {
 
 export default function CartPage() {
   const { darkMode } = useTheme();
+  
+  // Fix untuk icon scaling issue
+  useScaleFix();
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [promoCode, setPromoCode] = useState("");
@@ -161,9 +165,8 @@ export default function CartPage() {
   const total = totalBeforeDiscount - discountAmount;
 
   const handleCheckout = () => {
-    setShowCheckout(true);
-    // Implement checkout logic
-    alert("Fitur checkout akan segera tersedia!");
+    // Navigate to checkout page
+    router.push('/checkout');
   };
 
   if (loading) {

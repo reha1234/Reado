@@ -8,7 +8,7 @@ import Link from "next/link";
 
 export default function ProfilePage() {
   const { darkMode } = useTheme();
-  const { user, updateProfile, signOut } = useAuth();
+  const { user, isLoading, updateProfile, signOut } = useAuth();
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState("");
   const [error, setError] = useState("");
@@ -21,18 +21,21 @@ export default function ProfilePage() {
   const router = useRouter();
 
   useEffect(() => {
-    if (!user) {
+    // Wait for auth to finish loading before checking user
+    if (user === null && !isLoading) {
       router.push("/auth/login");
       return;
     }
 
-    // Load user profile data
-    setFormData({
-      name: user.user_metadata?.name || user.email?.split("@")[0] || "",
-      avatar_url: user.user_metadata?.avatar_url || "",
-    });
-    setPreviewAvatar(user.user_metadata?.avatar_url || "");
-  }, [user, router]);
+    // Only load profile data if user exists
+    if (user) {
+      setFormData({
+        name: user.user_metadata?.name || user.email?.split("@")[0] || "",
+        avatar_url: user.user_metadata?.avatar_url || "",
+      });
+      setPreviewAvatar(user.user_metadata?.avatar_url || "");
+    }
+  }, [user, isLoading, router]);
 
   const handleAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -93,12 +96,16 @@ export default function ProfilePage() {
     }
   };
 
-  if (!user) {
+  if (isLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center">
         <div className="animate-spin rounded-full h-32 w-32 border-b-2 border-emerald-600"></div>
       </div>
     );
+  }
+
+  if (!user) {
+    return null; // Will redirect via useEffect
   }
 
   return (

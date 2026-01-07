@@ -3,7 +3,7 @@
 import { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { supabase } from "@/lib/supabase";
+import { createClient } from "@/app/utils/supabase/client";
 import { useTheme } from "@/contexts/ThemeContext";
 import { useScaleFix } from "@/app/hooks/useScaleFix";
 
@@ -12,6 +12,8 @@ export default function RegisterPage() {
   
   // Fix untuk icon scaling issue
   useScaleFix();
+  
+  const supabase = createClient();
   
   const [formData, setFormData] = useState({
     fullName: "",
@@ -176,10 +178,24 @@ export default function RegisterPage() {
       setLoading(true);
       setError("");
 
+      // Clear any existing PKCE storage to prevent conflicts
+      if (typeof window !== 'undefined') {
+        // Clear Supabase auth storage
+        const supabaseStorageKeys = Object.keys(localStorage).filter(key => 
+          key.startsWith('sb-') || key.startsWith('supabase.')
+        );
+        supabaseStorageKeys.forEach(key => localStorage.removeItem(key));
+        
+        // Clear sessionStorage as well
+        const supabaseSessionKeys = Object.keys(sessionStorage).filter(key => 
+          key.startsWith('sb-') || key.startsWith('supabase.')
+        );
+        supabaseSessionKeys.forEach(key => sessionStorage.removeItem(key));
+      }
+
       console.log("Starting Google OAuth...");
       console.log("Redirect URL:", `${window.location.origin}/auth/callback?next=/dashboard&source=register`);
 
-      // Use standard OAuth without PKCE for registration
       const { data, error } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: {
@@ -188,7 +204,7 @@ export default function RegisterPage() {
             access_type: "offline",
             prompt: "consent",
           },
-          skipBrowserRedirect: false, // Fix untuk PKCE issues
+          skipBrowserRedirect: false,
         },
       });
 
@@ -197,9 +213,21 @@ export default function RegisterPage() {
       if (error) throw error;
     } catch (error: any) {
       console.error("Google registration error:", error);
-      setError(
-        error.message || "Terjadi kesalahan saat registrasi dengan Google"
-      );
+      let errorMessage = error.message || "Terjadi kesalahan saat registrasi dengan Google";
+      
+      // Handle PKCE errors specifically
+      if (error.code === "bad_code_verifier" || error.message?.includes("code challenge") || error.message?.includes("code verifier")) {
+        errorMessage = "Sesi login telah kedaluwarsa. Silakan refresh halaman dan coba lagi";
+        // Clear storage on PKCE error
+        if (typeof window !== 'undefined') {
+          const supabaseStorageKeys = Object.keys(localStorage).filter(key => 
+            key.startsWith('sb-') || key.startsWith('supabase.')
+          );
+          supabaseStorageKeys.forEach(key => localStorage.removeItem(key));
+        }
+      }
+      
+      setError(errorMessage);
     } finally {
       setLoading(false);
     }

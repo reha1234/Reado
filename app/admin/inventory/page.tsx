@@ -2,32 +2,61 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { createBrowserClient } from "@supabase/ssr";
+import { useAuth } from "@/contexts/AuthContext";
+import { useTheme } from "@/contexts/ThemeContext";
+import { useScaleFix } from "@/app/hooks/useScaleFix";
 
 interface Ebook {
   id: string;
   title: string;
   author: string;
-  publisher: string;
+  publisher?: string;
   price: number;
   subscription_price: number;
-  cover_url: string;
-  stock: number;
-  genre: string[];
-  tags: string[];
-  pages: number;
-  language: string;
-  isbn: string;
-  published_date: string;
-  description: string;
-  file_url: string;
-  status: "active" | "draft" | "archived";
+  cover_url?: string;
+  cover_image?: string;
+  stock?: number;
+  genre?: string[];
+  tags?: string[];
+  pages?: number;
+  language?: string;
+  isbn?: string;
+  published_date?: string;
+  description?: string;
+  file_url?: string;
+  category?: string;
+  published?: boolean;
+  status?: "active" | "draft" | "archived";
   created_at: string;
+  updated_at?: string;
 }
 
 type ViewMode = "table" | "grid";
 type FilterStatus = "all" | "active" | "draft" | "archived";
 
 export default function AdminInventoryPage() {
+  const { user, isLoading: authLoading } = useAuth();
+  const { darkMode } = useTheme();
+  const router = useRouter();
+  
+  // Fix untuk icon scaling issue
+  useScaleFix();
+  
+  const supabase = createBrowserClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+  );
+
+  // Check if user is logged in (no admin role check needed)
+  useEffect(() => {
+    if (!authLoading && !user) {
+      router.push('/auth/login?redirect=/admin/inventory');
+      return;
+    }
+  }, [user, authLoading, router]);
+  
   const [ebooks, setEbooks] = useState<Ebook[]>([]);
   const [filteredEbooks, setFilteredEbooks] = useState<Ebook[]>([]);
   const [loading, setLoading] = useState(true);
@@ -39,6 +68,8 @@ export default function AdminInventoryPage() {
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const [selectedEbook, setSelectedEbook] = useState<Ebook | null>(null);
   const [selectedItems, setSelectedItems] = useState<string[]>([]);
+  const [error, setError] = useState<string>("");
+  const [success, setSuccess] = useState<string>("");
 
   // Form state
   const [formData, setFormData] = useState<Partial<Ebook>>({
@@ -54,81 +85,66 @@ export default function AdminInventoryPage() {
     isbn: "",
     published_date: "",
     description: "",
+    category: "",
+    published: false,
     status: "draft",
   });
 
-  // Mock data
-  const mockEbooks: Ebook[] = [
-    {
-      id: "1",
-      title: "Atomic Habits",
-      author: "James Clear",
-      publisher: "Gramedia Pustaka Utama",
-      price: 89000,
-      subscription_price: 8900,
-      cover_url: "bg-gradient-to-br from-blue-400 to-blue-600",
-      stock: 150,
-      genre: ["Self-Improvement", "Psychology"],
-      tags: ["Habits", "Productivity"],
-      pages: 320,
-      language: "Bahasa Indonesia",
-      isbn: "978-602-06-3394-0",
-      published_date: "2019-08-15",
-      description: "Buku tentang membangun kebiasaan baik...",
-      file_url: "/files/atomic-habits.pdf",
-      status: "active",
-      created_at: "2024-01-15",
-    },
-    {
-      id: "2",
-      title: "Filosofi Teras",
-      author: "Henry Manampiring",
-      publisher: "Penerbit Buku Kompas",
-      price: 79000,
-      subscription_price: 7900,
-      cover_url: "bg-gradient-to-br from-emerald-400 to-teal-600",
-      stock: 200,
-      genre: ["Philosophy", "Self-Help"],
-      tags: ["Stoicism", "Mental Health"],
-      pages: 296,
-      language: "Bahasa Indonesia",
-      isbn: "978-979-709-880-0",
-      published_date: "2018-11-20",
-      description: "Filosofi Yunani kuno untuk kehidupan modern...",
-      file_url: "/files/filosofi-teras.pdf",
-      status: "active",
-      created_at: "2024-01-10",
-    },
-    {
-      id: "3",
-      title: "Deep Work",
-      author: "Cal Newport",
-      publisher: "Grand Central Publishing",
-      price: 92000,
-      subscription_price: 9200,
-      cover_url: "bg-gradient-to-br from-indigo-400 to-blue-600",
-      stock: 0,
-      genre: ["Productivity", "Business"],
-      tags: ["Focus", "Work"],
-      pages: 304,
-      language: "Bahasa Indonesia",
-      isbn: "978-602-06-1234-5",
-      published_date: "2020-03-10",
-      description: "Cara bekerja dengan fokus tinggi...",
-      file_url: "/files/deep-work.pdf",
-      status: "draft",
-      created_at: "2024-02-01",
-    },
-  ];
-
+  // Load ebooks from database
   useEffect(() => {
+    if (user) {
+      loadEbooks();
+    }
+  }, [user]);
+
+  const loadEbooks = async () => {
     setLoading(true);
-    setTimeout(() => {
-      setEbooks(mockEbooks);
-      setFilteredEbooks(mockEbooks);
+    setError("");
+    try {
+      const { data, error: fetchError } = await supabase
+        .from("ebooks")
+        .select("*")
+        .order("created_at", { ascending: false });
+
+      if (fetchError) {
+        console.error("Error loading ebooks:", fetchError);
+        setError("Gagal memuat data ebooks");
+      } else {
+        // Map database structure to our interface
+        const mappedEbooks: Ebook[] = (data || []).map((ebook: any) => ({
+          id: ebook.id,
+          title: ebook.title,
+          author: ebook.author,
+          publisher: ebook.publisher || "",
+          price: ebook.price || 0,
+          subscription_price: ebook.subscription_price || 0,
+          cover_url: ebook.cover_url || "",
+          cover_image: ebook.cover_image || "",
+          stock: ebook.stock || 0,
+          genre: ebook.genre || [],
+          tags: ebook.tags || [],
+          pages: ebook.pages || 0,
+          language: ebook.language || "Bahasa Indonesia",
+          isbn: ebook.isbn || "",
+          published_date: ebook.published_date || "",
+          description: ebook.description || "",
+          file_url: ebook.file_url || "",
+          category: ebook.category || "",
+          published: ebook.published || false,
+          status: ebook.published ? "active" : "draft",
+          created_at: ebook.created_at,
+          updated_at: ebook.updated_at,
+        }));
+        setEbooks(mappedEbooks);
+        setFilteredEbooks(mappedEbooks);
+      }
+    } catch (err: any) {
+      console.error("Error:", err);
+      setError(err.message || "Terjadi kesalahan");
+    } finally {
       setLoading(false);
-    }, 500);
-  }, []);
+    }
+  };
 
   // Filter logic
   useEffect(() => {
@@ -140,55 +156,173 @@ export default function AdminInventoryPage() {
         (ebook) =>
           ebook.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
           ebook.author.toLowerCase().includes(searchQuery.toLowerCase()) ||
-          ebook.isbn.toLowerCase().includes(searchQuery.toLowerCase())
+          (ebook.isbn || "").toLowerCase().includes(searchQuery.toLowerCase())
       );
     }
 
     // Status filter
     if (filterStatus !== "all") {
-      result = result.filter((ebook) => ebook.status === filterStatus);
+      result = result.filter((ebook) => (ebook.status || "draft") === filterStatus);
     }
 
     setFilteredEbooks(result);
   }, [searchQuery, filterStatus, ebooks]);
 
   // CRUD Operations
-  const handleAdd = () => {
-    const newEbook: Ebook = {
-      ...(formData as Ebook),
-      id: Date.now().toString(),
-      cover_url: "bg-gradient-to-br from-gray-400 to-gray-600",
-      stock: 100,
-      file_url: "",
-      created_at: new Date().toISOString(),
-    };
-    setEbooks([...ebooks, newEbook]);
-    setShowAddModal(false);
-    resetForm();
-  };
+  const handleAdd = async () => {
+    setError("");
+    setSuccess("");
+    try {
+      const { data, error: insertError } = await supabase
+        .from("ebooks")
+        .insert({
+          title: formData.title,
+          author: formData.author,
+          publisher: formData.publisher || "",
+          price: formData.price || 0,
+          subscription_price: formData.subscription_price || 0,
+          cover_url: formData.cover_url || "bg-gradient-to-br from-gray-400 to-gray-600",
+          description: formData.description || "",
+          category: formData.category || "",
+          tags: formData.tags || [],
+          published: formData.published || false,
+          author_id: user?.id || "",
+        })
+        .select()
+        .single();
 
-  const handleEdit = () => {
-    if (selectedEbook) {
-      setEbooks(
-        ebooks.map((e) =>
-          e.id === selectedEbook.id ? { ...selectedEbook, ...formData } : e
-        )
-      );
-      setShowEditModal(false);
-      setSelectedEbook(null);
-      resetForm();
+      if (insertError) {
+        console.error("Error adding ebook:", insertError);
+        setError("Gagal menambahkan ebook: " + insertError.message);
+      } else {
+        setSuccess("Ebook berhasil ditambahkan!");
+        setShowAddModal(false);
+        resetForm();
+        loadEbooks(); // Reload list
+        setTimeout(() => setSuccess(""), 3000);
+      }
+    } catch (err: any) {
+      console.error("Error:", err);
+      setError(err.message || "Terjadi kesalahan saat menambahkan ebook");
     }
   };
 
-  const handleDelete = (id: string) => {
-    setEbooks(ebooks.filter((e) => e.id !== id));
-    setShowDeleteModal(false);
-    setSelectedEbook(null);
+  const handleEdit = async () => {
+    if (!selectedEbook) return;
+    
+    setError("");
+    setSuccess("");
+    try {
+      const { error: updateError } = await supabase
+        .from("ebooks")
+        .update({
+          title: formData.title,
+          author: formData.author,
+          publisher: formData.publisher || "",
+          price: formData.price || 0,
+          subscription_price: formData.subscription_price || 0,
+          cover_url: formData.cover_url || "",
+          description: formData.description || "",
+          category: formData.category || "",
+          tags: formData.tags || [],
+          published: formData.published || false,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", selectedEbook.id);
+
+      if (updateError) {
+        console.error("Error updating ebook:", updateError);
+        setError("Gagal mengupdate ebook: " + updateError.message);
+      } else {
+        setSuccess("Ebook berhasil diupdate!");
+        setShowEditModal(false);
+        setSelectedEbook(null);
+        resetForm();
+        loadEbooks(); // Reload list
+        setTimeout(() => setSuccess(""), 3000);
+      }
+    } catch (err: any) {
+      console.error("Error:", err);
+      setError(err.message || "Terjadi kesalahan saat mengupdate ebook");
+    }
   };
 
-  const handleBulkDelete = () => {
-    setEbooks(ebooks.filter((e) => !selectedItems.includes(e.id)));
-    setSelectedItems([]);
+  const handleDelete = async (id: string) => {
+    setError("");
+    setSuccess("");
+    try {
+      const { error: deleteError } = await supabase
+        .from("ebooks")
+        .delete()
+        .eq("id", id);
+
+      if (deleteError) {
+        console.error("Error deleting ebook:", deleteError);
+        setError("Gagal menghapus ebook: " + deleteError.message);
+      } else {
+        setSuccess("Ebook berhasil dihapus!");
+        setShowDeleteModal(false);
+        setSelectedEbook(null);
+        loadEbooks(); // Reload list
+        setTimeout(() => setSuccess(""), 3000);
+      }
+    } catch (err: any) {
+      console.error("Error:", err);
+      setError(err.message || "Terjadi kesalahan saat menghapus ebook");
+    }
+  };
+
+  const handleBulkDelete = async () => {
+    if (selectedItems.length === 0) return;
+    
+    setError("");
+    setSuccess("");
+    try {
+      const { error: deleteError } = await supabase
+        .from("ebooks")
+        .delete()
+        .in("id", selectedItems);
+
+      if (deleteError) {
+        console.error("Error bulk deleting ebooks:", deleteError);
+        setError("Gagal menghapus ebooks: " + deleteError.message);
+      } else {
+        setSuccess(`${selectedItems.length} ebook berhasil dihapus!`);
+        setSelectedItems([]);
+        loadEbooks(); // Reload list
+        setTimeout(() => setSuccess(""), 3000);
+      }
+    } catch (err: any) {
+      console.error("Error:", err);
+      setError(err.message || "Terjadi kesalahan saat menghapus ebooks");
+    }
+  };
+
+  const handleTogglePublish = async (ebook: Ebook) => {
+    setError("");
+    setSuccess("");
+    try {
+      const newPublishedStatus = !ebook.published;
+      const { error: updateError } = await supabase
+        .from("ebooks")
+        .update({
+          published: newPublishedStatus,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", ebook.id);
+
+      if (updateError) {
+        console.error("Error toggling publish:", updateError);
+        setError("Gagal mengubah status publish: " + updateError.message);
+      } else {
+        setSuccess(`Ebook berhasil ${newPublishedStatus ? 'dipublish' : 'diunpublish'}!`);
+        loadEbooks(); // Reload list
+        setTimeout(() => setSuccess(""), 3000);
+      }
+    } catch (err: any) {
+      console.error("Error:", err);
+      setError(err.message || "Terjadi kesalahan saat mengubah status publish");
+    }
   };
 
   const resetForm = () => {
@@ -205,6 +339,8 @@ export default function AdminInventoryPage() {
       isbn: "",
       published_date: "",
       description: "",
+      category: "",
+      published: false,
       status: "draft",
     });
   };
@@ -223,13 +359,27 @@ export default function AdminInventoryPage() {
     }
   };
 
+  if (authLoading) {
+    return (
+      <div className={`min-h-screen flex items-center justify-center ${
+        darkMode ? 'bg-gray-900' : 'bg-gradient-to-b from-emerald-50 via-amber-50 to-stone-100'
+      }`}>
+        <div className="w-20 h-20 border-4 border-emerald-600 border-t-transparent rounded-full animate-spin"></div>
+      </div>
+    );
+  }
+
   return (
-    <div className="min-h-screen bg-gradient-to-b from-emerald-50 via-amber-50 to-stone-100">
+    <div className={`min-h-screen ${
+      darkMode ? 'bg-gray-900' : 'bg-gradient-to-b from-emerald-50 via-amber-50 to-stone-100'
+    }`}>
       {/* Main Content */}
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
         {/* Header */}
         <div className="mb-8">
-          <h1 className="text-4xl font-bold text-gray-900 mb-2 flex items-center gap-3">
+          <h1 className={`text-4xl font-bold mb-2 flex items-center gap-3 ${
+            darkMode ? 'text-white' : 'text-gray-900'
+          }`}>
             <svg
               className="w-10 h-10 text-emerald-600"
               fill="none"
@@ -245,8 +395,30 @@ export default function AdminInventoryPage() {
             </svg>
             Inventory Management
           </h1>
-          <p className="text-gray-600">Kelola semua e-book di toko Anda</p>
+          <p className={darkMode ? 'text-gray-400' : 'text-gray-600'}>Kelola semua e-book di toko Anda</p>
         </div>
+
+        {/* Error/Success Messages */}
+        {error && (
+          <div className="mb-6 bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded-xl">
+            <div className="flex items-center justify-between">
+              <span>{error}</span>
+              <button onClick={() => setError("")} className="text-red-700 hover:text-red-900">
+                ✕
+              </button>
+            </div>
+          </div>
+        )}
+        {success && (
+          <div className="mb-6 bg-green-100 border border-green-400 text-green-700 px-4 py-3 rounded-xl">
+            <div className="flex items-center justify-between">
+              <span>{success}</span>
+              <button onClick={() => setSuccess("")} className="text-green-700 hover:text-green-900">
+                ✕
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Stats Cards */}
         <div className="grid grid-cols-1 md:grid-cols-4 gap-6 mb-8">
@@ -505,7 +677,7 @@ export default function AdminInventoryPage() {
                       </td>
                       <td className="px-6 py-4">
                         <div className="flex flex-wrap gap-1">
-                          {ebook.genre.slice(0, 2).map((g) => (
+                          {(ebook.genre || []).slice(0, 2).map((g) => (
                             <span
                               key={g}
                               className="text-xs bg-emerald-100 text-emerald-700 px-2 py-1 rounded-full"
@@ -530,29 +702,71 @@ export default function AdminInventoryPage() {
                       <td className="px-6 py-4">
                         <span
                           className={`inline-flex items-center gap-1 px-3 py-1 rounded-full text-sm font-semibold ${
-                            ebook.stock > 0
+                            (ebook.stock || 0) > 0
                               ? "bg-green-100 text-green-700"
                               : "bg-red-100 text-red-700"
                           }`}
                         >
-                          {ebook.stock > 0 ? "✓" : "✗"} {ebook.stock}
+                          {(ebook.stock || 0) > 0 ? "✓" : "✗"} {ebook.stock || 0}
                         </span>
                       </td>
                       <td className="px-6 py-4">
                         <span
                           className={`inline-block px-3 py-1 rounded-full text-xs font-bold ${
-                            ebook.status === "active"
+                            (ebook.status || "draft") === "active"
                               ? "bg-green-100 text-green-700"
-                              : ebook.status === "draft"
+                              : (ebook.status || "draft") === "draft"
                               ? "bg-amber-100 text-amber-700"
                               : "bg-gray-100 text-gray-700"
                           }`}
                         >
-                          {ebook.status.toUpperCase()}
+                          {(ebook.status || "draft").toUpperCase()}
                         </span>
                       </td>
                       <td className="px-6 py-4">
                         <div className="flex items-center gap-2">
+                          <button
+                            onClick={() => handleTogglePublish(ebook)}
+                            className={`p-2 rounded-lg transition-all ${
+                              ebook.published
+                                ? "text-amber-600 hover:bg-amber-50"
+                                : "text-green-600 hover:bg-green-50"
+                            }`}
+                            title={ebook.published ? "Unpublish (Sembunyikan dari books)" : "Publish (Tampilkan di books)"}
+                          >
+                            <svg
+                              className="w-5 h-5"
+                              fill="none"
+                              stroke="currentColor"
+                              viewBox="0 0 24 24"
+                            >
+                              {ebook.published ? (
+                                <>
+                                  <path
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    strokeWidth={2}
+                                    d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a9.97 9.97 0 011.563-3.029m5.858.908a3 3 0 114.243 4.243M9.878 9.878l4.242 4.242M9.88 9.88l-3.29-3.29m7.532 7.532l3.29 3.29M3 3l3.59 3.59m0 0A9.953 9.953 0 0112 5c4.478 0 8.268 2.943 9.543 7a10.025 10.025 0 01-4.132 5.411m0 0L21 21"
+                                  />
+                                </>
+                              ) : (
+                                <>
+                                  <path
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    strokeWidth={2}
+                                    d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"
+                                  />
+                                  <path
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    strokeWidth={2}
+                                    d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"
+                                  />
+                                </>
+                              )}
+                            </svg>
+                          </button>
                           <button
                             onClick={() => {
                               setSelectedEbook(ebook);
@@ -629,17 +843,28 @@ export default function AdminInventoryPage() {
                   <div className="absolute top-3 right-3">
                     <span
                       className={`inline-block px-3 py-1 rounded-full text-xs font-bold shadow-lg ${
-                        ebook.status === "active"
+                        (ebook.status || "draft") === "active"
                           ? "bg-green-500 text-white"
-                          : ebook.status === "draft"
+                          : (ebook.status || "draft") === "draft"
                           ? "bg-amber-500 text-white"
                           : "bg-gray-500 text-white"
                       }`}
                     >
-                      {ebook.status.toUpperCase()}
+                      {(ebook.status || "draft").toUpperCase()}
                     </span>
                   </div>
                   <div className="absolute inset-0 bg-gradient-to-t from-black/60 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-opacity flex items-end justify-center pb-6 gap-2">
+                    <button
+                      onClick={() => handleTogglePublish(ebook)}
+                      className={`font-bold px-4 py-2 rounded-lg transition-all shadow-xl ${
+                        ebook.published
+                          ? "bg-amber-500 text-white hover:bg-amber-600"
+                          : "bg-green-500 text-white hover:bg-green-600"
+                      }`}
+                      title={ebook.published ? "Unpublish" : "Publish"}
+                    >
+                      {ebook.published ? "Unpublish" : "Publish"}
+                    </button>
                     <button
                       onClick={() => {
                         setSelectedEbook(ebook);
@@ -663,7 +888,7 @@ export default function AdminInventoryPage() {
                 </div>
                 <div className="p-4">
                   <div className="flex flex-wrap gap-1 mb-2">
-                    {ebook.genre.slice(0, 2).map((g) => (
+                    {(ebook.genre || []).slice(0, 2).map((g) => (
                       <span
                         key={g}
                         className="text-xs bg-emerald-100 text-emerald-700 px-2 py-1 rounded-lg"
@@ -688,12 +913,12 @@ export default function AdminInventoryPage() {
                     </div>
                     <div
                       className={`px-3 py-1 rounded-full text-xs font-bold ${
-                        ebook.stock > 0
+                        (ebook.stock || 0) > 0
                           ? "bg-green-100 text-green-700"
                           : "bg-red-100 text-red-700"
                       }`}
                     >
-                      Stock: {ebook.stock}
+                      Stock: {ebook.stock || 0}
                     </div>
                   </div>
                 </div>

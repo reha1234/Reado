@@ -5,14 +5,16 @@ import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
 import { useAuth, useIsAdmin, useIsCustomer } from "@/contexts/AuthContext";
 import { useTheme } from "@/contexts/ThemeContext";
+import type { User } from "@supabase/supabase-js";
 
 interface NavbarProps {
   showSearch?: boolean;
   showHero?: boolean;
   minimal?: boolean;
+  initialUser?: User | null;
 }
 
-export default function Navbar({ showSearch = false, showHero = true, minimal = false }: NavbarProps) {
+export default function Navbar({ showSearch = false, showHero = true, minimal = false, initialUser }: NavbarProps) {
   const { darkMode, toggleDarkMode } = useTheme();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -28,28 +30,48 @@ export default function Navbar({ showSearch = false, showHero = true, minimal = 
     setMounted(true);
   }, []);
 
-  // Auth context dengan safety check
-  let authContext;
+  // Auth context dengan safety check - use isLoading to prevent hydration mismatch
+  let authContext: ReturnType<typeof useAuth> | null = null;
   let isAdmin = false;
   let isCustomer = false;
-  let user = null;
+  let isLoading = true;
   let signOut = async () => {};
 
   try {
     authContext = useAuth();
-    user = authContext.user;
+    isLoading = authContext.isLoading;
     signOut = authContext.signOut;
     
     // Gunakan helper functions
     isAdmin = useIsAdmin();
     isCustomer = useIsCustomer();
   } catch (error) {
-    // Jika AuthContext belum tersedia, gunakan nilai default
-    console.warn("AuthContext not available yet");
-    user = null;
+    // Jika AuthContext belum tersedia, gunakan initialUser dari server
+    console.warn("AuthContext not available yet, using initialUser");
+    isLoading = false;
   }
 
-  const isAuthenticated = !!user && mounted;
+  // Use initialUser for initial render to prevent hydration mismatch
+  // Once mounted and AuthContext is loaded, use AuthContext user
+  // This ensures server and client render the same initial state
+  const effectiveUser = mounted && authContext && !isLoading 
+    ? (authContext.user ?? initialUser) 
+    : initialUser;
+  const isAuthenticated = !!effectiveUser;
+  
+  // Debug logging for auth state
+  useEffect(() => {
+    if (mounted) {
+      console.log("🧭 Navbar: Auth state check:", {
+        hasUser: !!effectiveUser,
+        userEmail: effectiveUser?.email,
+        hasInitialUser: !!initialUser,
+        isLoading,
+        mounted,
+        isAuthenticated,
+      });
+    }
+  }, [effectiveUser, initialUser, isLoading, mounted, isAuthenticated]);
 
   // Load cart count from localStorage
   useEffect(() => {
@@ -132,7 +154,7 @@ export default function Navbar({ showSearch = false, showHero = true, minimal = 
       href: "/books", 
       label: "Buku",
       icon: (
-        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+        <svg className="w-5 h-5" fill="none" stroke="currentColor"  xmlns="http://www.w3.org/2000/svg">
           <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.746 0 3.332.477 4.5 1.253v13C19.832 18.477 18.246 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
         </svg>
       )
@@ -201,14 +223,21 @@ export default function Navbar({ showSearch = false, showHero = true, minimal = 
     },
   ];
 
+  // Show loading state ONLY during SSR (before mounted)
+  // Once mounted, show actual UI even if loading (to prevent flicker)
+  // The isAuthenticated check will handle showing correct UI
   if (!mounted) {
-    // Loading state untuk SSR
+    // Loading state untuk SSR - use same structure as final render to prevent layout shift
     return (
-      <nav className="bg-white shadow-sm border-b">
+      <nav className={`sticky top-0 z-50 ${
+        darkMode 
+          ? "bg-stone-900 backdrop-blur-xl border-stone-700" 
+          : "bg-emerald-50 backdrop-blur-xl border-green-200 shadow-lg"
+      } border-b`}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex justify-between items-center h-20">
-            <div className="h-12 w-32 bg-gray-200 rounded animate-pulse"></div>
-            <div className="h-10 w-24 bg-gray-200 rounded animate-pulse"></div>
+            <div className="h-12 w-32 bg-green-200 dark:bg-stone-700 rounded animate-pulse"></div>
+            <div className="h-10 w-24 bg-emerald-200 dark:bg-stone-700 rounded animate-pulse"></div>
           </div>
         </div>
       </nav>
@@ -219,18 +248,26 @@ export default function Navbar({ showSearch = false, showHero = true, minimal = 
     return (
       <nav className={`sticky top-0 z-50 ${
         darkMode 
-          ? "bg-stone-900/90 backdrop-blur-xl border-stone-700" 
-          : "bg-white/90 backdrop-blur-xl border-emerald-100/50"
-      } border-b shadow-sm`}>
+          ? "bg-stone-900 backdrop-blur-xl border-stone-700" 
+          : "bg-emerald-50 backdrop-blur-xl border-green-200"
+      } border-b shadow-lg`}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
           <div className="flex justify-between items-center h-16">
             <Link href="/" className="flex items-center gap-3 group">
-              <div className="w-10 h-10 bg-gradient-to-br from-emerald-500 to-teal-600 rounded-xl rotate-45 flex items-center justify-center shadow-lg group-hover:rotate-[50deg] transition-transform">
+              <div className={`w-10 h-10 rounded-xl rotate-45 flex items-center justify-center shadow-lg group-hover:rotate-[50deg] transition-transform ${
+                darkMode 
+                  ? "bg-gradient-to-br from-green-600 via-emerald-700 to-amber-800" 
+                  : "bg-gradient-to-br from-green-500 via-emerald-600 to-amber-700"
+              }`}>
                 <svg className="w-6 h-6 text-white -rotate-45" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
                   <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.746 0 3.332.477 4.5 1.253v13C19.832 18.477 18.246 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
                 </svg>
               </div>
-              <span className="text-xl font-bold bg-gradient-to-r from-emerald-600 to-teal-600 bg-clip-text text-transparent">Reado</span>
+              <span className={`text-xl font-bold bg-clip-text text-transparent ${
+                darkMode 
+                  ? "bg-gradient-to-r from-green-400 via-emerald-300 to-amber-300" 
+                  : "bg-gradient-to-r from-green-600 via-emerald-700 to-amber-800"
+              }`}>Reado</span>
             </Link>
           </div>
         </div>
@@ -241,21 +278,33 @@ export default function Navbar({ showSearch = false, showHero = true, minimal = 
   return (
     <nav className={`sticky top-0 z-50 ${
       darkMode 
-        ? "bg-stone-900/90 backdrop-blur-xl border-stone-700" 
-        : "bg-white/90 backdrop-blur-xl border-emerald-100/50"
-    } border-b shadow-sm`}>
+        ? "bg-stone-900 backdrop-blur-xl border-stone-700" 
+        : "bg-emerald-50 backdrop-blur-xl border-green-200 shadow-lg"
+    } border-b`}>
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex justify-between items-center h-20">
           {/* Logo */}
           <Link href="/" className="flex items-center gap-3 group">
-            <div className="w-12 h-12 bg-gradient-to-br from-emerald-500 to-teal-600 rounded-2xl rotate-45 flex items-center justify-center shadow-lg group-hover:rotate-[50deg] transition-transform">
+            <div className={`w-12 h-12 rounded-2xl rotate-45 flex items-center justify-center shadow-lg group-hover:rotate-[50deg] transition-transform ${
+              darkMode 
+                ? "bg-gradient-to-br from-green-600 via-emerald-700 to-amber-800" 
+                : "bg-gradient-to-br from-green-500 via-emerald-600 to-amber-700"
+            }`}>
               <svg className="w-7 h-7 text-white -rotate-45" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
                 <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.746 0 3.332.477 4.5 1.253v13C19.832 18.477 18.246 18 16.5 18c-1.746 0-3.332.477-4.5 1.253" />
               </svg>
             </div>
             <div>
-              <span className="text-2xl font-bold bg-gradient-to-r from-emerald-600 to-teal-600 bg-clip-text text-transparent">Reado</span>
-              <span className="text-xs text-emerald-600/70 font-medium block">Tumbuh Bersama Bacaan</span>
+              <span className={`text-2xl font-bold bg-clip-text text-transparent ${
+                darkMode 
+                  ? "bg-gradient-to-r from-green-400 via-emerald-300 to-amber-300" 
+                  : "bg-gradient-to-r from-green-600 via-emerald-700 to-amber-800"
+              }`}>Reado</span>
+              <span className={`text-xs font-medium block ${
+                darkMode 
+                  ? "text-green-300/70" 
+                  : "text-green-700/70"
+              }`}>Tumbuh Bersama Bacaan</span>
             </div>
           </Link>
 
@@ -267,18 +316,20 @@ export default function Navbar({ showSearch = false, showHero = true, minimal = 
                 <Link
                   key={item.href}
                   href={item.href}
-                  className={`relative flex items-center justify-center p-2 font-medium transition-colors rounded-xl hover:bg-gray-100 dark:hover:bg-stone-800 ${
+                  className={`relative flex items-center justify-center p-2 font-medium transition-colors rounded-xl ${
                     pathname === item.href
-                      ? "text-emerald-600 bg-emerald-50 dark:bg-emerald-900/20"
+                      ? darkMode
+                        ? "text-green-400 bg-green-900/30 border border-green-700/50"
+                        : "text-green-800 bg-green-200/80 border border-green-400 shadow-sm"
                       : darkMode 
-                        ? "text-stone-300 hover:text-white" 
-                        : "text-gray-700 hover:text-emerald-600"
+                        ? "text-stone-300 hover:text-green-300 hover:bg-stone-800/50" 
+                        : "text-gray-800 hover:text-green-800 hover:bg-green-200/60"
                   }`}
                   title={item.label}
                 >
                   <span>{item.icon}</span>
                   {item.href === "/cart" && cartCount > 0 && (
-                    <span className="absolute -top-1 -right-1 bg-red-500 text-white text-xs w-5 h-5 rounded-full flex items-center justify-center font-bold">
+                    <span className="absolute -top-1 -right-1 bg-red-500 text-white text-xs w-5 h-5 rounded-full flex items-center justify-center font-bold animate-bounce">
                       {cartCount > 99 ? '99+' : cartCount}
                     </span>
                   )}
@@ -287,17 +338,19 @@ export default function Navbar({ showSearch = false, showHero = true, minimal = 
             ))}
 
             {/* Action Icons */}
-            <div className="flex items-center gap-3 ml-4 pl-4 border-l border-gray-200 dark:border-stone-600">
+            <div className="flex items-center gap-3 ml-4 pl-4 border-l border-green-300/50 dark:border-stone-600">
               {/* Wishlist */}
               <Link
                 href="/wishlist"
                 title="Wishlist"
-                className="relative p-2 hover:bg-pink-50 dark:hover:bg-pink-900/20 rounded-xl transition-all"
+                className={`relative p-2 rounded-xl transition-all ${
+                  darkMode 
+                    ? "hover:bg-pink-900/30 text-pink-400 hover:text-pink-300" 
+                    : "hover:bg-pink-50 text-pink-600 hover:text-pink-700"
+                }`}
               >
                 <svg
-                  className={`w-5 h-5 ${
-                    darkMode ? "text-pink-400" : "text-pink-600"
-                  }`}
+                  className="w-5 h-5"
                   fill="none"
                   stroke="currentColor"
                   viewBox="0 0 24 24"
@@ -311,7 +364,7 @@ export default function Navbar({ showSearch = false, showHero = true, minimal = 
                   />
                 </svg>
                 {wishlistCount > 0 && (
-                  <span className="absolute -top-1 -right-1 bg-pink-500 text-white text-xs w-5 h-5 rounded-full flex items-center justify-center font-bold">
+                  <span className="absolute -top-1 -right-1 bg-pink-500 text-white text-xs w-5 h-5 rounded-full flex items-center justify-center font-bold animate-pulse">
                     {wishlistCount > 99 ? '99+' : wishlistCount}
                   </span>
                 )}
@@ -323,8 +376,8 @@ export default function Navbar({ showSearch = false, showHero = true, minimal = 
                 title={darkMode ? "Mode Terang" : "Mode Gelap"}
                 className={`p-2 rounded-xl transition-all ${
                   darkMode
-                    ? "bg-amber-500 hover:bg-amber-600 text-white"
-                    : "bg-stone-700 hover:bg-stone-800 text-amber-300"
+                    ? "bg-gradient-to-br from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-white shadow-lg"
+                    : "bg-gradient-to-br from-stone-700 to-stone-800 hover:from-stone-800 hover:to-stone-900 text-amber-300 shadow-lg"
                 }`}
               >
                 {darkMode ? (
@@ -356,35 +409,92 @@ export default function Navbar({ showSearch = false, showHero = true, minimal = 
               <div className="relative auth-menu-container">
                 {isAuthenticated ? (
                   <div className="flex items-center gap-3">
-                    {/* User Avatar */}
-                    <button
-                      onClick={() => setAuthMenuOpen(!authMenuOpen)}
-                      className="flex items-center gap-2 focus:outline-none"
-                    >
-                      {user?.user_metadata?.avatar_url ? (
-                        <img
-                          src={user.user_metadata.avatar_url}
-                          alt="Profile"
-                          className="w-8 h-8 rounded-full border-2 border-emerald-300 shadow-md object-cover"
-                        />
-                      ) : (
-                        <div className="w-8 h-8 rounded-full bg-emerald-500 flex items-center justify-center text-white font-bold">
-                          {user?.email?.charAt(0).toUpperCase()}
-                        </div>
-                      )}
-                      <span className="text-sm font-semibold hidden md:block text-gray-700 dark:text-stone-300 max-w-[120px] truncate">
-                        {user?.user_metadata?.full_name || user?.email?.split("@")[0]}
-                      </span>
-                      <svg 
-                        className={`w-4 h-4 transition-transform ${authMenuOpen ? 'rotate-180' : ''}`} 
-                        fill="none" 
-                        stroke="currentColor" 
-                        viewBox="0 0 24 24"
-                        xmlns="http://www.w3.org/2000/svg"
+                    {/* User Profile Section */}
+                    <div className="relative flex items-center gap-3 px-3 py-2 rounded-xl bg-green-100/50 dark:bg-stone-800/50 border-2 border-green-400 dark:border-emerald-500 shadow-md">
+                      {/* Online Status Indicator */}
+                      <div className="absolute -top-1 -right-1 w-3 h-3 bg-green-500 rounded-full border-2 border-white dark:border-stone-900 animate-pulse z-10" title="Online"></div>
+                      {/* User Avatar */}
+                      <Link 
+                        href="/profile"
+                        className="flex items-center gap-2 hover:opacity-80 transition-opacity"
                       >
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                      </svg>
-                    </button>
+                        {/* Avatar Container - Fixed size to prevent resizing */}
+                        <div className="relative w-10 h-10 flex-shrink-0" style={{ width: '40px', height: '40px', minWidth: '40px', minHeight: '40px', maxWidth: '40px', maxHeight: '40px' }}>
+                          {(effectiveUser?.user_metadata?.avatar_url || effectiveUser?.user_metadata?.picture) ? (
+                            <img
+                              src={effectiveUser.user_metadata.avatar_url || effectiveUser.user_metadata.picture}
+                              alt="Profile"
+                              className="w-full h-full rounded-full border-2 border-green-400 dark:border-emerald-500 shadow-md object-cover icon-fixed"
+                              style={{ 
+                                width: '100%', 
+                                height: '100%', 
+                                minWidth: '100%', 
+                                minHeight: '100%', 
+                                maxWidth: '100%', 
+                                maxHeight: '100%',
+                                transform: 'scale(1)',
+                                objectFit: 'cover'
+                              }}
+                              onError={(e) => {
+                                // Fallback to initials if image fails to load
+                                const target = e.target as HTMLImageElement;
+                                target.style.display = 'none';
+                                const parent = target.parentElement;
+                                if (parent) {
+                                  const fallback = parent.querySelector('.avatar-fallback') as HTMLElement;
+                                  if (fallback) fallback.style.display = 'flex';
+                                }
+                              }}
+                            />
+                          ) : null}
+                          <div 
+                            className={`absolute inset-0 w-full h-full rounded-full bg-gradient-to-br from-green-500 to-emerald-600 flex items-center justify-center text-white font-bold text-lg shadow-md icon-fixed ${(effectiveUser?.user_metadata?.avatar_url || effectiveUser?.user_metadata?.picture) ? 'hidden avatar-fallback' : ''}`}
+                            style={{ 
+                              width: '100%', 
+                              height: '100%', 
+                              minWidth: '100%', 
+                              minHeight: '100%', 
+                              maxWidth: '100%', 
+                              maxHeight: '100%',
+                              transform: 'scale(1)'
+                            }}
+                          >
+                            {effectiveUser?.user_metadata?.full_name?.charAt(0)?.toUpperCase() || effectiveUser?.email?.charAt(0).toUpperCase()}
+                          </div>
+                        </div>
+                        <div className="hidden md:block">
+                          <p className={`text-sm font-semibold ${
+                            darkMode ? 'text-white' : 'text-gray-800'
+                          } max-w-[120px] truncate`}>
+                            {effectiveUser?.user_metadata?.full_name || effectiveUser?.email?.split("@")[0]}
+                          </p>
+                          <p className={`text-xs ${
+                            darkMode ? 'text-gray-400' : 'text-gray-600'
+                          } truncate`}>
+                            Lihat Profil
+                          </p>
+                        </div>
+                      </Link>
+                      
+                      {/* Menu Toggle Button */}
+                      <button
+                        onClick={() => setAuthMenuOpen(!authMenuOpen)}
+                        className="p-1 rounded-lg hover:bg-green-200 dark:hover:bg-stone-700 transition-colors focus:outline-none"
+                        title="Menu"
+                      >
+                        <svg 
+                          className={`w-5 h-5 transition-transform ${
+                            darkMode ? 'text-stone-300' : 'text-gray-700'
+                          } ${authMenuOpen ? 'rotate-180' : ''}`} 
+                          fill="none" 
+                          stroke="currentColor" 
+                          viewBox="0 0 24 24"
+                          xmlns="http://www.w3.org/2000/svg"
+                        >
+                          <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
+                        </svg>
+                      </button>
+                    </div>
                   </div>
                 ) : (
                   <button
@@ -392,8 +502,8 @@ export default function Navbar({ showSearch = false, showHero = true, minimal = 
                     title="Akun Saya"
                     className={`p-2 rounded-xl transition-all flex items-center gap-2 ${
                       darkMode 
-                        ? "text-stone-300 hover:bg-stone-800 hover:text-white" 
-                        : "text-gray-700 hover:bg-gray-100 hover:text-emerald-600"
+                        ? "text-stone-300 hover:bg-stone-800 hover:text-green-300" 
+                        : "text-gray-700 hover:bg-green-50 hover:text-green-700"
                     }`}
                   >
                     <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
@@ -407,18 +517,30 @@ export default function Navbar({ showSearch = false, showHero = true, minimal = 
                   <div className={`absolute right-0 mt-2 w-48 rounded-xl shadow-lg border ${
                     darkMode 
                       ? "bg-stone-800 border-stone-700" 
-                      : "bg-white border-gray-200"
+                      : "bg-emerald-50 border-green-300/60"
                   } overflow-hidden z-50`}>
                     <div className="py-1">
                       {isAuthenticated ? (
                         <>
                           {/* User Info */}
-                          <div className="px-4 py-3 border-b border-gray-200 dark:border-stone-700">
-                            <p className="text-sm font-medium text-gray-900 dark:text-white truncate">
-                              {user?.user_metadata?.full_name || user?.email?.split("@")[0]}
+                          <div className={`px-4 py-3 border-b ${
+                            darkMode 
+                              ? "border-stone-700" 
+                              : "border-green-200"
+                          }`}>
+                            <p className={`text-sm font-medium truncate ${
+                              darkMode 
+                                ? "text-white" 
+                                : "text-gray-900"
+                            }`}>
+                              {effectiveUser?.user_metadata?.full_name || effectiveUser?.email?.split("@")[0]}
                             </p>
-                            <p className="text-xs text-gray-500 dark:text-gray-400 truncate">
-                              {user?.email}
+                            <p className={`text-xs truncate ${
+                              darkMode 
+                                ? "text-gray-400" 
+                                : "text-gray-600"
+                            }`}>
+                              {effectiveUser?.email}
                             </p>
                           </div>
 
@@ -428,8 +550,8 @@ export default function Navbar({ showSearch = false, showHero = true, minimal = 
                             onClick={() => setAuthMenuOpen(false)}
                             className={`flex items-center gap-3 px-4 py-2.5 text-sm font-medium transition-colors ${
                               darkMode 
-                                ? "text-stone-300 hover:bg-stone-700 hover:text-white" 
-                                : "text-gray-700 hover:bg-gray-50 hover:text-emerald-600"
+                                ? "text-stone-300 hover:bg-stone-700 hover:text-green-300" 
+                                : "text-gray-700 hover:bg-green-50 hover:text-green-700"
                             }`}
                           >
                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
@@ -443,8 +565,8 @@ export default function Navbar({ showSearch = false, showHero = true, minimal = 
                             onClick={() => setAuthMenuOpen(false)}
                             className={`flex items-center gap-3 px-4 py-2.5 text-sm font-medium transition-colors ${
                               darkMode 
-                                ? "text-stone-300 hover:bg-stone-700 hover:text-white" 
-                                : "text-gray-700 hover:bg-gray-50 hover:text-emerald-600"
+                                ? "text-stone-300 hover:bg-stone-700 hover:text-green-300" 
+                                : "text-gray-700 hover:bg-green-50 hover:text-green-700"
                             }`}
                           >
                             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
@@ -459,8 +581,8 @@ export default function Navbar({ showSearch = false, showHero = true, minimal = 
                               onClick={() => setAuthMenuOpen(false)}
                               className={`flex items-center gap-3 px-4 py-2.5 text-sm font-medium transition-colors ${
                                 darkMode 
-                                  ? "text-stone-300 hover:bg-stone-700 hover:text-white" 
-                                  : "text-gray-700 hover:bg-gray-50 hover:text-emerald-600"
+                                  ? "text-stone-300 hover:bg-stone-700 hover:text-green-300" 
+                                  : "text-gray-700 hover:bg-green-50 hover:text-green-700"
                               }`}
                             >
                               <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
@@ -497,10 +619,10 @@ export default function Navbar({ showSearch = false, showHero = true, minimal = 
                             onClick={() => setAuthMenuOpen(false)}
                             className={`flex items-center gap-3 px-4 py-2.5 font-medium transition-colors ${
                               item.href === "/auth/register"
-                                ? "bg-gradient-to-r from-emerald-600 to-teal-600 text-white hover:from-emerald-700 hover:to-teal-700"
+                                ? "bg-gradient-to-r from-green-600 via-emerald-600 to-amber-700 text-white hover:from-green-700 hover:via-emerald-700 hover:to-amber-800 shadow-lg"
                                 : darkMode 
-                                  ? "text-stone-300 hover:bg-stone-700 hover:text-white" 
-                                  : "text-gray-700 hover:bg-gray-100 hover:text-emerald-600"
+                                  ? "text-stone-300 hover:bg-stone-700 hover:text-green-300" 
+                                  : "text-gray-700 hover:bg-green-50 hover:text-green-700"
                             }`}
                           >
                             {item.icon}
@@ -537,7 +659,11 @@ export default function Navbar({ showSearch = false, showHero = true, minimal = 
 
         {/* Search Bar (if showSearch) */}
         {showSearch && (
-          <div className="py-4 border-t border-gray-200 dark:border-stone-700">
+          <div className={`py-4 border-t ${
+            darkMode 
+              ? "border-stone-700" 
+              : "border-green-200"
+          }`}>
             <form onSubmit={handleSearch} className="max-w-2xl mx-auto">
               <div className="relative">
                 <input
@@ -545,10 +671,10 @@ export default function Navbar({ showSearch = false, showHero = true, minimal = 
                   placeholder="Cari buku favorit Anda..."
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  className={`w-full pl-12 pr-4 py-3 rounded-2xl border-2 focus:ring-4 focus:ring-emerald-100 dark:focus:ring-emerald-900/30 focus:border-emerald-400 transition-all ${
+                  className={`w-full pl-12 pr-4 py-3 rounded-2xl border-2 focus:ring-4 focus:ring-green-100 dark:focus:ring-emerald-900/30 focus:border-green-500 transition-all ${
                     darkMode 
                       ? "bg-stone-800 border-stone-700 text-white placeholder-stone-400" 
-                      : "bg-white border-gray-300 text-gray-900 placeholder-gray-500"
+                      : "bg-white border-green-300 text-gray-900 placeholder-gray-600 shadow-sm"
                   }`}
                 />
                 <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
@@ -564,7 +690,9 @@ export default function Navbar({ showSearch = false, showHero = true, minimal = 
        {/* Mobile Menu */}
 {mobileMenuOpen && (
   <div className={`lg:hidden border-t ${
-    darkMode ? "bg-stone-900 border-stone-700" : "bg-white border-gray-200"
+    darkMode 
+      ? "bg-stone-900 border-stone-700" 
+      : "bg-emerald-50 border-green-200"
   }`}>
     <div className="py-4 space-y-1">
       {/* Navigation Items */}
@@ -576,10 +704,12 @@ export default function Navbar({ showSearch = false, showHero = true, minimal = 
             onClick={() => setMobileMenuOpen(false)}
             className={`flex items-center justify-between px-4 py-3 font-medium transition-colors ${
               pathname === item.href
-                ? "text-emerald-600 bg-emerald-50 dark:bg-emerald-900/20"
+                ? darkMode
+                  ? "text-green-400 bg-green-900/30 border-l-2 border-green-600"
+                  : "text-green-700 bg-green-50 border-l-2 border-green-500"
                 : darkMode 
-                  ? "text-stone-300 hover:bg-stone-800 hover:text-white" 
-                  : "text-gray-700 hover:bg-gray-50 hover:text-emerald-600"
+                  ? "text-stone-300 hover:bg-stone-800 hover:text-green-300" 
+                  : "text-gray-700 hover:bg-green-50/50 hover:text-green-700"
             }`}
           >
             <div className="flex items-center gap-3">
@@ -587,8 +717,8 @@ export default function Navbar({ showSearch = false, showHero = true, minimal = 
               <span>{item.label}</span>
             </div>
             {item.href === "/cart" && cartCount > 0 && (
-              <span className="bg-red-500 text-white text-xs w-5 h-5 rounded-full flex items-center justify-center font-bold">
-                {cartCount}
+              <span className="bg-red-500 text-white text-xs w-5 h-5 rounded-full flex items-center justify-center font-bold animate-bounce">
+                {cartCount > 99 ? '99+' : cartCount}
               </span>
             )}
           </Link>
@@ -601,8 +731,8 @@ export default function Navbar({ showSearch = false, showHero = true, minimal = 
         onClick={() => setMobileMenuOpen(false)}
         className={`flex items-center justify-between px-4 py-3 font-medium transition-colors ${
           darkMode 
-            ? "text-stone-300 hover:bg-stone-800 hover:text-white" 
-            : "text-gray-700 hover:bg-gray-50 hover:text-pink-600"
+            ? "text-stone-300 hover:bg-stone-800 hover:text-pink-400" 
+            : "text-gray-700 hover:bg-pink-50 hover:text-pink-600"
         }`}
       >
         <div className="flex items-center gap-3">
@@ -617,8 +747,8 @@ export default function Navbar({ showSearch = false, showHero = true, minimal = 
           <span>Wishlist</span>
         </div>
         {wishlistCount > 0 && (
-          <span className="bg-pink-500 text-white text-xs w-5 h-5 rounded-full flex items-center justify-center font-bold">
-            {wishlistCount}
+          <span className="bg-pink-500 text-white text-xs w-5 h-5 rounded-full flex items-center justify-center font-bold animate-pulse">
+            {wishlistCount > 99 ? '99+' : wishlistCount}
           </span>
         )}
       </Link>
@@ -628,8 +758,8 @@ export default function Navbar({ showSearch = false, showHero = true, minimal = 
         onClick={toggleDarkMode}
         className={`w-full flex items-center justify-between px-4 py-3 font-medium transition-all ${
           darkMode 
-            ? "bg-amber-500 text-white hover:bg-amber-600" 
-            : "bg-stone-700 text-amber-300 hover:bg-stone-800"
+            ? "bg-gradient-to-r from-amber-500 to-amber-600 text-white hover:from-amber-600 hover:to-amber-700 shadow-lg" 
+            : "bg-gradient-to-r from-stone-700 to-stone-800 text-amber-300 hover:from-stone-800 hover:to-stone-900 shadow-lg"
         }`}
       >
         <div className="flex items-center gap-3">
@@ -657,25 +787,91 @@ export default function Navbar({ showSearch = false, showHero = true, minimal = 
       <div className="border-t border-gray-200 dark:border-stone-700 pt-3 mt-3">
         {isAuthenticated ? (
           <>
-            <div className="px-4 py-3 border-b border-gray-200 dark:border-stone-700 mb-2">
-              <p className="text-sm font-medium text-gray-900 dark:text-white">
-                {user?.user_metadata?.full_name || user?.email?.split("@")[0]}
-              </p>
-              <p className="text-xs text-gray-500 dark:text-gray-400">
-                {user?.email}
-              </p>
-            </div>
-            
+            {/* User Profile Section Mobile */}
             <Link
               href="/profile"
               onClick={() => setMobileMenuOpen(false)}
-              className="flex items-center gap-3 px-4 py-3 font-medium text-gray-700 dark:text-stone-300 hover:bg-gray-50 dark:hover:bg-stone-800"
+              className={`flex items-center gap-3 px-4 py-3 mb-2 rounded-xl transition-colors relative ${
+                darkMode 
+                  ? "bg-stone-800 hover:bg-stone-700 border-2 border-emerald-500" 
+                  : "bg-green-100 hover:bg-green-200 border-2 border-green-400"
+              }`}
             >
-              <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
-                <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-              </svg>
-              Profile
+              {/* Online Status Indicator */}
+              <div className="absolute top-2 right-2 w-3 h-3 bg-green-500 rounded-full border-2 border-white dark:border-stone-900 animate-pulse z-10" title="Online"></div>
+              {/* Mobile Avatar Container - Fixed size to prevent resizing */}
+              <div className="relative w-12 h-12 flex-shrink-0" style={{ width: '48px', height: '48px', minWidth: '48px', minHeight: '48px', maxWidth: '48px', maxHeight: '48px' }}>
+                {(effectiveUser?.user_metadata?.avatar_url || effectiveUser?.user_metadata?.picture) ? (
+                  <img
+                    src={effectiveUser.user_metadata.avatar_url || effectiveUser.user_metadata.picture}
+                    alt="Profile"
+                    className="w-full h-full rounded-full border-2 border-green-400 dark:border-emerald-500 shadow-md object-cover icon-fixed"
+                    style={{ 
+                      width: '100%', 
+                      height: '100%', 
+                      minWidth: '100%', 
+                      minHeight: '100%', 
+                      maxWidth: '100%', 
+                      maxHeight: '100%',
+                      transform: 'scale(1)',
+                      objectFit: 'cover'
+                    }}
+                    onError={(e) => {
+                      const target = e.target as HTMLImageElement;
+                      target.style.display = 'none';
+                      const parent = target.parentElement;
+                      if (parent) {
+                        const fallback = parent.querySelector('.avatar-fallback-mobile') as HTMLElement;
+                        if (fallback) fallback.style.display = 'flex';
+                      }
+                    }}
+                  />
+                ) : null}
+                <div 
+                  className={`absolute inset-0 w-full h-full rounded-full bg-gradient-to-br from-green-500 to-emerald-600 flex items-center justify-center text-white font-bold text-xl shadow-md icon-fixed ${(effectiveUser?.user_metadata?.avatar_url || effectiveUser?.user_metadata?.picture) ? 'hidden avatar-fallback-mobile' : ''}`}
+                  style={{ 
+                    width: '100%', 
+                    height: '100%', 
+                    minWidth: '100%', 
+                    minHeight: '100%', 
+                    maxWidth: '100%', 
+                    maxHeight: '100%',
+                    transform: 'scale(1)'
+                  }}
+                >
+                  {effectiveUser?.user_metadata?.full_name?.charAt(0)?.toUpperCase() || effectiveUser?.email?.charAt(0).toUpperCase()}
+                </div>
+              </div>
+              <div className="flex-1">
+                <p className={`text-sm font-semibold ${
+                  darkMode 
+                    ? "text-white" 
+                    : "text-gray-900"
+                }`}>
+                  {effectiveUser?.user_metadata?.full_name || effectiveUser?.email?.split("@")[0]}
+                </p>
+                <p className={`text-xs ${
+                  darkMode 
+                    ? "text-gray-400" 
+                    : "text-gray-600"
+                }`}>
+                  {effectiveUser?.email}
+                </p>
+                <p className={`text-xs mt-1 ${
+                  darkMode 
+                    ? "text-emerald-400" 
+                    : "text-green-700"
+                } font-medium`}>
+                  Lihat Profil →
+                </p>
+              </div>
             </Link>
+            
+            <div className={`px-4 py-2 border-b mb-2 ${
+              darkMode 
+                ? "border-stone-700" 
+                : "border-green-200"
+            }`}></div>
             
             <button
               onClick={() => {
@@ -698,10 +894,10 @@ export default function Navbar({ showSearch = false, showHero = true, minimal = 
               onClick={() => setMobileMenuOpen(false)}
               className={`flex items-center gap-3 px-4 py-3 font-medium transition-colors ${
                 item.href === "/auth/register"
-                  ? "bg-gradient-to-r from-emerald-600 to-teal-600 text-white"
+                  ? "bg-gradient-to-r from-green-600 via-emerald-600 to-amber-700 text-white shadow-lg"
                   : darkMode 
-                    ? "text-stone-300 hover:bg-stone-800 hover:text-white" 
-                    : "text-gray-700 hover:bg-gray-50 hover:text-emerald-600"
+                    ? "text-stone-300 hover:bg-stone-800 hover:text-green-300" 
+                    : "text-gray-700 hover:bg-green-50 hover:text-green-700"
               }`}
             >
               {item.icon}

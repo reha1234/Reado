@@ -202,47 +202,69 @@ export default function FilterSidebar({
       <div>
         <div className="flex items-center justify-between mb-3">
           <h4 className="font-semibold text-gray-900">Rentang Harga:</h4>
-          <span className="text-sm text-emerald-600 font-semibold">
-            {formatPrice(priceRange[0])} - {formatPrice(priceRange[1])}
-          </span>
         </div>
         
         <div className="space-y-4">
-          <input
-            type="range"
-            min="0"
-            max={getMaxPrice()}
-            value={priceRange[1]}
-            onChange={(e) => setPriceRange([priceRange[0], parseInt(e.target.value)])}
-            className="w-full h-2 bg-emerald-200 rounded-lg appearance-none cursor-pointer [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-emerald-600"
-          />
-          <div className="flex items-center justify-between text-sm">
-            <span className="text-gray-600">Rp 0</span>
-            <span className="font-bold text-emerald-600">
-              Rp {getMaxPrice().toLocaleString('id-ID')}
-            </span>
+          {/* Current Range Display */}
+          <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-4">
+            <div className="text-center">
+              <div className="text-xs text-gray-600 mb-1">Harga Terpilih</div>
+              <div className="text-lg font-bold text-emerald-700">
+                {formatPrice(priceRange[0])} - {formatPrice(priceRange[1])}
+              </div>
+            </div>
+          </div>
+
+          {/* Maximum Price Slider */}
+          <div>
+            <label className="block text-xs text-gray-600 mb-2">
+              Maksimum: {formatPrice(priceRange[1])}
+            </label>
+            <input
+              type="range"
+              min="0"
+              max={getMaxPrice()}
+              step="10000"
+              value={priceRange[1]}
+              onChange={(e) => {
+                const newMax = parseInt(e.target.value);
+                if (newMax < priceRange[0]) {
+                  setPriceRange([newMax, newMax]);
+                } else {
+                  setPriceRange([priceRange[0], newMax]);
+                }
+              }}
+              className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-emerald-600 [&::-webkit-slider-thumb]:appearance-none [&::-webkit-slider-thumb]:h-4 [&::-webkit-slider-thumb]:w-4 [&::-webkit-slider-thumb]:rounded-full [&::-webkit-slider-thumb]:bg-emerald-600 [&::-webkit-slider-thumb]:shadow-md"
+            />
+            <div className="flex items-center justify-between text-xs text-gray-500 mt-1">
+              <span>Rp 0</span>
+              <span>{formatPrice(getMaxPrice())}</span>
+            </div>
           </div>
           
           {/* Quick Price Filters */}
-          <div className="grid grid-cols-2 gap-2">
-            {[
-              { min: 0, max: 50000, label: '< 50K' },
-              { min: 50000, max: 100000, label: '50K-100K' },
-              { min: 100000, max: 200000, label: '100K-200K' },
-              { min: 200000, max: getMaxPrice(), label: '> 200K' }
-            ].map((range) => (
-              <button
-                key={range.label}
-                onClick={() => setPriceRange([range.min, range.max])}
-                className={`px-3 py-2 text-sm rounded-lg transition-all ${
-                  priceRange[0] === range.min && priceRange[1] === range.max
-                    ? 'bg-emerald-100 text-emerald-700 border border-emerald-300'
-                    : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                }`}
-              >
-                {range.label}
-              </button>
-            ))}
+          <div>
+            <div className="text-xs text-gray-600 mb-2">Filter Cepat:</div>
+            <div className="grid grid-cols-2 gap-2">
+              {[
+                { min: 0, max: 50000, label: '< 50K' },
+                { min: 50000, max: 100000, label: '50K-100K' },
+                { min: 100000, max: 200000, label: '100K-200K' },
+                { min: 200000, max: getMaxPrice(), label: '> 200K' }
+              ].map((range) => (
+                <button
+                  key={range.label}
+                  onClick={() => setPriceRange([range.min, range.max])}
+                  className={`px-3 py-2 text-sm rounded-lg transition-all ${
+                    priceRange[0] === range.min && priceRange[1] === range.max
+                      ? 'bg-emerald-100 text-emerald-700 border border-emerald-300 font-semibold'
+                      : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                  }`}
+                >
+                  {range.label}
+                </button>
+              ))}
+            </div>
           </div>
         </div>
       </div>

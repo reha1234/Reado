@@ -10,20 +10,37 @@ interface ThemeContextType {
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [darkMode, setDarkMode] = useState(false);
+  // Initialize state by reading from DOM (already set by blocking script in head)
+  // This prevents hydration mismatch and ensures theme is available immediately
+  const [darkMode, setDarkMode] = useState(() => {
+    if (typeof window !== 'undefined') {
+      return document.documentElement.classList.contains('dark');
+    }
+    return false;
+  });
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
     setMounted(true);
     
-    const savedTheme = localStorage.getItem('theme');
-    const isDark = savedTheme === 'dark' || (!savedTheme && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    // Sync state with actual DOM class (already set by blocking script)
+    const isDark = document.documentElement.classList.contains('dark');
     setDarkMode(isDark);
     
-    if (isDark) {
-      document.documentElement.classList.add('dark');
-    } else {
-      document.documentElement.classList.remove('dark');
+    // Double-check: ensure class matches localStorage preference
+    // This handles edge cases where blocking script might have failed
+    const savedTheme = localStorage.getItem('theme');
+    const expectedDark = savedTheme === 'dark' || (!savedTheme && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    
+    if (expectedDark !== isDark) {
+      // Sync if mismatch detected
+      if (expectedDark) {
+        document.documentElement.classList.add('dark');
+        setDarkMode(true);
+      } else {
+        document.documentElement.classList.remove('dark');
+        setDarkMode(false);
+      }
     }
   }, []);
 

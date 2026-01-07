@@ -3,10 +3,10 @@
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useAuth } from '@/contexts/AuthContext';
 import { useTheme } from '@/contexts/ThemeContext';
+import { useAuth } from '@/contexts/AuthContext';
 import { CartService, CartItem } from '@/lib/services/cart.service';
-import { createClientComponentClient } from '@supabase/auth-helpers-nextjs';
+import { createBrowserClient } from '@supabase/ssr';
 
 declare global {
   interface Window {
@@ -19,17 +19,13 @@ declare global {
 type PaymentMethod = 'bank_transfer' | 'e-wallet' | 'credit_card' | 'qris';
 
 export default function CheckoutPage() {
-  const { user } = useAuth();
-  const { darkMode, toggleDarkMode } = useTheme();
+  const { darkMode } = useTheme();
+  const { user, isLoading: authLoading } = useAuth();
   const router = useRouter();
-  
-  // Redirect to login if not authenticated
-  useEffect(() => {
-    if (!user) {
-      router.push('/auth/login?redirect=/checkout&guest_cart=true');
-      return;
-    }
-  }, [user, router]);
+  const supabase = createBrowserClient(
+    process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+  );
 
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -45,158 +41,106 @@ export default function CheckoutPage() {
   });
   const [error, setError] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
-  
-  const searchParams = useSearchParams();
-  const supabase = createClientComponentClient();
 
   useEffect(() => {
-    loadCart();
-    loadUserDetails();
-    loadMidtransScript();
-
-    // Check if redirected from login
-    const guestCart = searchParams.get("guest_cart");
-    if (guestCart === "true") {
-      syncCartAfterLogin();
+    if (!authLoading) {
+      loadCart();
+      loadUserDetails();
+      loadMidtransScript();
     }
-  }, []);
-
-  const syncCartAfterLogin = async () => {
-    if (user) {
-      const localCart = localStorage.getItem('cart');
-      if (localCart) {
-        try {
-          await CartService.syncCartToSupabase(user.id);
-          // Reload cart from Supabase
-          loadCart();
-        } catch (error) {
-          console.error('Error syncing cart after login:', error);
-        }
-      }
-    }
-  };
+  }, [user, authLoading]);
 
   const loadMidtransScript = () => {
+    // Check if script already exists
+    if (document.querySelector('script[src*="midtrans"]')) {
+      return;
+    }
+    
     const script = document.createElement('script');
     script.src = process.env.NEXT_PUBLIC_MIDTRANS_IS_PRODUCTION === 'true'
       ? 'https://app.midtrans.com/snap/snap.js'
       : 'https://app.sandbox.midtrans.com/snap/snap.js';
     script.setAttribute('data-client-key', process.env.NEXT_PUBLIC_MIDTRANS_CLIENT_KEY || '');
+    script.async = true;
+    script.onload = () => {
+      console.log('Midtrans script loaded successfully');
+    };
+    script.onerror = () => {
+      console.error('Failed to load Midtrans script');
+      setError('Gagal memuat payment gateway. Pastikan koneksi internet Anda stabil.');
+    };
     document.body.appendChild(script);
   };
 
   const loadCart = async () => {
     setLoading(true);
 
-    if (user) {
-      // Get cart from Supabase for logged in user
-      try {
-        const cart = await CartService.getCart(user.id);
-        setCartItems(cart);
-      } catch (error) {
-        console.error('Error loading cart from service:', error);
-        // Fallback to direct Supabase query
-        const { data, error: supabaseError } = await supabase
-          .from('cart')
-          .select(`
-            *,
-            ebooks:ebook_id (
-              id,
-              title,
-              author,
-              price,
-              cover_image
-            )
-          `)
-          .eq('user_id', user.id);
-
-        if (supabaseError) {
-          console.error('Error loading cart:', supabaseError);
-        } else if (data && data.length > 0) {
-          const transformedItems = data.map(item => ({
-            ...item,
-            title: item.ebooks?.title || 'Unknown Title',
-            author: item.ebooks?.author || 'Unknown Author',
-            price: item.ebooks?.price || item.price || 0,
-            subscription_price: item.subscription_price || Math.floor((item.ebooks?.price || 0) * 0.1),
-            purchase_type: item.purchase_type || 'buy',
-          }));
-          setCartItems(transformedItems);
-        }
-      }
-    } else {
-      // Get cart from localStorage for guest
+    // Get cart from localStorage for guest checkout (no auth required)
+    try {
       const cart = await CartService.getCart();
       setCartItems(cart);
 
-      // Redirect to login if guest with cart items
-      if (cart.length > 0) {
-        // Save cart items temporarily
-        localStorage.setItem('guest_cart_backup', JSON.stringify(cart));
-        router.push('/auth/login?redirect=/checkout&guest_cart=true');
+      if (cart.length === 0) {
+        router.push('/cart');
         return;
       }
-    }
-
-    if (cartItems.length === 0) {
-      router.push('/cart');
-      return;
+    } catch (error) {
+      console.error('Error loading cart:', error);
+      setCartItems([]);
     }
 
     setLoading(false);
   };
 
   const loadUserDetails = async () => {
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
-    if (session) {
-      const { data: profile } = await supabase
-        .from("users")
-        .select("*")
-        .eq("id", session.user.id)
-        .single();
-
-      setCustomerDetails({
-        name:
-          profile?.name ||
-          session.user.user_metadata?.name ||
-          session.user.email?.split("@")[0] ||
-          "",
-        email: session.user.email || "",
-        phone: session.user.user_metadata?.phone || "",
-        address: session.user.user_metadata?.address || "",
-      });
-    } else {
-      // For guest, try to get from localStorage
-      const guestDetails = localStorage.getItem("guest_checkout_details");
-      if (guestDetails) {
-        setCustomerDetails(JSON.parse(guestDetails));
-      }
-    }
-  };
-
-  // Sync cart if user logs in during checkout
-  const syncCartIfNeeded = async () => {
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
-    const localCart = localStorage.getItem("cart");
-
-    if (session && localCart) {
+    if (user) {
+      // User is logged in - load from Supabase profile
       try {
-        const cartItems = JSON.parse(localCart);
-        await fetch("/api/cart/sync", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ cartItems }),
-        });
-        localStorage.removeItem("cart");
+        const { data: profile, error } = await supabase
+          .from('users')
+          .select('*')
+          .eq('id', user.id)
+          .single();
+
+        if (error) {
+          console.error('Error loading user profile:', error);
+          // Fallback to user metadata
+          setCustomerDetails({
+            name: user.user_metadata?.name || user.user_metadata?.full_name || user.email?.split('@')[0] || 'User',
+            email: user.email || '',
+            phone: user.user_metadata?.phone || '',
+            address: user.user_metadata?.address || '',
+          });
+        } else if (profile) {
+          setCustomerDetails({
+            name: profile.name || user.user_metadata?.name || user.email?.split('@')[0] || 'User',
+            email: user.email || '',
+            phone: user.user_metadata?.phone || profile.phone || '',
+            address: user.user_metadata?.address || profile.address || '',
+          });
+        }
       } catch (error) {
-        console.error("Error syncing cart:", error);
+        console.error('Error loading user details:', error);
+        // Fallback to user metadata
+        setCustomerDetails({
+          name: user.user_metadata?.name || user.user_metadata?.full_name || user.email?.split('@')[0] || 'User',
+          email: user.email || '',
+          phone: user.user_metadata?.phone || '',
+          address: user.user_metadata?.address || '',
+        });
       }
+    } else {
+      // Guest checkout - use default values (no form needed)
+      setCustomerDetails({
+        name: 'Guest User',
+        email: 'guest@example.com',
+        phone: '',
+        address: '',
+      });
     }
   };
+
+  // No need to sync cart for guest checkout
 
   const calculateTotal = () => {
     const subtotal = cartItems.reduce((sum, item) => {
@@ -206,14 +150,12 @@ export default function CheckoutPage() {
     return { subtotal, adminFee, total: subtotal + adminFee };
   };
 
-  // Add to localStorage for guest users
+  // Save guest details to localStorage
   const saveGuestDetails = () => {
-    if (!user) {
-      localStorage.setItem('guest_checkout_details', JSON.stringify(customerDetails));
-    }
+    localStorage.setItem('guest_checkout_details', JSON.stringify(customerDetails));
   };
 
-  // Auto-save guest details
+  // Auto-save guest details (only for guests)
   useEffect(() => {
     if (!user && (customerDetails.name || customerDetails.email)) {
       saveGuestDetails();
@@ -223,13 +165,6 @@ export default function CheckoutPage() {
   const { subtotal, adminFee, total } = calculateTotal();
 
   const handleCheckout = async () => {
-    // Validate customer details
-    if (!customerDetails.name || !customerDetails.email || !customerDetails.phone) {
-      setError("Mohon lengkapi nama, email, dan nomor HP");
-      setTimeout(() => setError(''), 5000);
-      return;
-    }
-
     // Validate payment method
     if (!paymentMethod) {
       setError("Pilih metode pembayaran");
@@ -252,9 +187,6 @@ export default function CheckoutPage() {
     setProcessing(true);
     
     try {
-      // Sync cart if needed
-      await syncCartIfNeeded();
-
       // Prepare items for payment
       const items = cartItems.map((item) => ({
         id: item.ebook_id,
@@ -265,20 +197,7 @@ export default function CheckoutPage() {
         purchase_type: item.purchase_type,
       }));
 
-      // Get user session
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-
-      if (!session) {
-        // Save guest details for later
-        localStorage.setItem(
-          "guest_checkout_details",
-          JSON.stringify(customerDetails)
-        );
-      }
-
-      // Create payment transaction
+      // Create payment transaction (customerDetails already loaded from user profile or set as default for guest)
       const response = await fetch('/api/payment/create', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -288,7 +207,8 @@ export default function CheckoutPage() {
           paymentMethod,
           selectedBank: paymentMethod === 'bank_transfer' ? selectedBank : undefined,
           selectedEWallet: paymentMethod === 'e-wallet' ? selectedEWallet : undefined,
-          userId: session?.user.id,
+          isGuest: !user, // Flag to indicate guest checkout
+          userId: user?.id,
         }),
       });
 
@@ -298,49 +218,59 @@ export default function CheckoutPage() {
         throw new Error(data.error || 'Failed to create payment');
       }
 
-      // Open Midtrans Snap
-      if (window.snap) {
-        window.snap.pay(data.token, {
-          onSuccess: function (result: any) {
-            console.log('Payment success:', result);
-            setSuccessMessage('Pembayaran berhasil! Mengalihkan...');
-            // Clear cart on success
-            if (session?.user.id) {
-              CartService.clearCart(session.user.id);
-            } else {
-              CartService.clearCart();
-            }
-            setTimeout(() => {
-              router.push(`/payment/finish?order_id=${data.order_id}`);
-            }, 2000);
-          },
-          onPending: function (result: any) {
-            console.log('Payment pending:', result);
-            setSuccessMessage('Pembayaran sedang diproses...');
-            setTimeout(() => {
-              router.push(`/payment/pending?order_id=${data.order_id}`);
-            }, 2000);
-          },
-          onError: function (result: any) {
-            console.error('Payment error:', result);
-            setError('Pembayaran gagal. Silakan coba lagi.');
-            setTimeout(() => {
-              router.push(`/payment/error?order_id=${data.order_id}`);
-            }, 2000);
-          },
-          onClose: function () {
-            console.log('Payment popup closed');
-            setProcessing(false);
-          },
-        });
-      } else {
-        // Fallback for development
-        setTimeout(() => {
-          alert("Pembayaran berhasil! (Development Mode)");
+      // Wait for Midtrans script to load if not ready
+      const waitForSnap = (attempts = 0) => {
+        if (window.snap) {
+          window.snap.pay(data.token, {
+            onSuccess: function (result: any) {
+              console.log('Payment success:', result);
+              setSuccessMessage('Pembayaran berhasil! Mengalihkan ke dashboard...');
+              // Clear cart on success
+              if (user) {
+                CartService.clearCart(user.id);
+              } else {
+                CartService.clearCart();
+              }
+              setTimeout(() => {
+                // Always redirect to dashboard after successful payment
+                if (user) {
+                  router.push(`/dashboard?order_id=${data.order_id}`);
+                } else {
+                  router.push(`/payment/finish?order_id=${data.order_id}`);
+                }
+              }, 2000);
+            },
+            onPending: function (result: any) {
+              console.log('Payment pending:', result);
+              setSuccessMessage('Pembayaran sedang diproses...');
+              setTimeout(() => {
+                router.push(`/payment/pending?order_id=${data.order_id}`);
+              }, 2000);
+            },
+            onError: function (result: any) {
+              console.error('Payment error:', result);
+              setError('Pembayaran gagal. Silakan coba lagi.');
+              setProcessing(false);
+              setTimeout(() => {
+                router.push(`/payment/error?order_id=${data.order_id}`);
+              }, 2000);
+            },
+            onClose: function () {
+              console.log('Payment popup closed');
+              setProcessing(false);
+            },
+          });
+        } else if (attempts < 10) {
+          // Retry after 500ms
+          setTimeout(() => waitForSnap(attempts + 1), 500);
+        } else {
+          // Fallback if Midtrans script not loaded after 5 seconds
+          setError('Midtrans payment gateway tidak dapat dimuat. Silakan refresh halaman dan coba lagi.');
           setProcessing(false);
-          router.push("/dashboard");
-        }, 2000);
-      }
+        }
+      };
+      
+      waitForSnap();
 
     } catch (error: any) {
       console.error('Checkout error:', error);
@@ -350,7 +280,7 @@ export default function CheckoutPage() {
     }
   };
 
-  if (loading) {
+  if (loading || authLoading) {
     return (
       <div className={`min-h-screen ${darkMode ? 'bg-gray-900' : 'bg-gradient-to-b from-emerald-50 via-amber-50 to-stone-100'} flex items-center justify-center`}>
         <div className="w-20 h-20 border-4 border-emerald-600 border-t-transparent rounded-full animate-spin"></div>
@@ -406,7 +336,7 @@ export default function CheckoutPage() {
             Checkout
           </h1>
           <p className={`${darkMode ? 'text-gray-400' : 'text-gray-600'}`}>
-            Lengkapi detail pembelian dan pilih metode pembayaran
+            Pilih metode pembayaran untuk menyelesaikan pembelian
           </p>
         </div>
         {/* Progress Steps */}
@@ -435,83 +365,8 @@ export default function CheckoutPage() {
         </div>
 
         <div className="grid lg:grid-cols-3 gap-8">
-          {/* Left: Customer Details & Payment Method */}
+          {/* Left: Payment Method */}
           <div className="lg:col-span-2 space-y-6">
-            {/* Customer Details */}
-            <div className={`${darkMode ? 'bg-gray-800 border-gray-700' : 'bg-white/80 backdrop-blur-xl border-white/50'} rounded-3xl shadow-xl border p-8`}>
-              <h2 className={`text-2xl font-bold mb-6 flex items-center gap-2 ${darkMode ? 'text-white' : 'text-gray-900'}`}>
-                <svg className="w-7 h-7 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-                </svg>
-                Detail Pembeli
-              </h2>
-              
-              <div className="grid md:grid-cols-2 gap-4">
-                <div>
-                  <label className={`block text-sm font-medium mb-2 ${darkMode ? 'text-gray-300' : 'text-gray-700'}`}>
-                    Nama Lengkap *
-                  </label>
-                  <input
-                    type="text"
-                    value={customerDetails.name}
-                    onChange={(e) => setCustomerDetails({...customerDetails, name: e.target.value})}
-                    className={`w-full px-4 py-3 border rounded-xl focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 ${
-                      darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'border-gray-300'
-                    }`}
-                    placeholder="Masukkan nama lengkap"
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label className={`block text-sm font-medium mb-2 ${darkMode ? 'text-gray-300' : 'text-gray-700'}`}>
-                    Email *
-                  </label>
-                  <input
-                    type="email"
-                    value={customerDetails.email}
-                    onChange={(e) => setCustomerDetails({...customerDetails, email: e.target.value})}
-                    className={`w-full px-4 py-3 border rounded-xl focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 ${
-                      darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'border-gray-300'
-                    }`}
-                    placeholder="email@example.com"
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label className={`block text-sm font-medium mb-2 ${darkMode ? 'text-gray-300' : 'text-gray-700'}`}>
-                    Nomor HP *
-                  </label>
-                  <input
-                    type="tel"
-                    value={customerDetails.phone}
-                    onChange={(e) => setCustomerDetails({...customerDetails, phone: e.target.value})}
-                    className={`w-full px-4 py-3 border rounded-xl focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 ${
-                      darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'border-gray-300'
-                    }`}
-                    placeholder="+62 812-3456-7890"
-                    required
-                  />
-                </div>
-
-                <div className="md:col-span-2">
-                  <label className={`block text-sm font-medium mb-2 ${darkMode ? 'text-gray-300' : 'text-gray-700'}`}>
-                    Alamat Pengiriman (Opsional)
-                  </label>
-                  <textarea
-                    value={customerDetails.address || ''}
-                    onChange={(e) => setCustomerDetails({...customerDetails, address: e.target.value})}
-                    className={`w-full px-4 py-3 border rounded-xl focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 ${
-                      darkMode ? 'bg-gray-700 border-gray-600 text-white' : 'border-gray-300'
-                    }`}
-                    placeholder="Masukkan alamat lengkap"
-                    rows={3}
-                  />
-                </div>
-              </div>
-            </div>
-
             {/* Order Summary */}
             <div className={`${darkMode ? 'bg-gray-800 border-gray-700' : 'bg-white/80 backdrop-blur-xl border-white/50'} rounded-3xl shadow-xl border p-8`}>
               <h2 className={`text-2xl font-bold mb-6 flex items-center gap-2 ${darkMode ? 'text-white' : 'text-gray-900'}`}>

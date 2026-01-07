@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import DefaultBookCover from "@/components/books/DefaultBookCover";
 
 interface Ebook {
   id: string;
@@ -10,6 +11,7 @@ interface Ebook {
   price: number;
   subscription_price: number;
   cover_url: string;
+  cover_image?: string;
   rating: number;
   total_reviews: number;
   genre: string[];
@@ -121,8 +123,21 @@ export default function ProductCard({ ebook, viewMode, addToCart }: ProductCardP
 
   return (
     <div className="bg-white rounded-xl shadow-lg border border-gray-100 overflow-hidden hover:shadow-xl transition-all duration-300 group">
-      <div className={`h-64 ${ebook.cover_url} flex items-center justify-center relative`}>
-        <span className="text-white text-5xl font-bold">{ebook.title.charAt(0)}</span>
+      <div className="h-64 relative">
+        {ebook.cover_image ? (
+          <img 
+            src={ebook.cover_image} 
+            alt={ebook.title}
+            className="w-full h-full object-cover"
+          />
+        ) : (
+          <DefaultBookCover
+            title={ebook.title}
+            author={ebook.author}
+            className="w-full h-full"
+            size="md"
+          />
+        )}
         
         <div className="absolute top-3 right-3 flex flex-col gap-2">
           {ebook.is_bestseller && (

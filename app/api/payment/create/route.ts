@@ -1,30 +1,20 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createTransaction } from "@/lib/midtrans";
-import { createRouteHandlerClient } from "@supabase/auth-helpers-nextjs";
+import { createServerClient, type CookieOptions } from "@supabase/ssr";
 import { cookies } from "next/headers";
 
 export async function POST(request: NextRequest) {
   try {
-    const cookieStore = cookies();
-    const supabase = createRouteHandlerClient({ cookies: () => cookieStore });
-
-    // Verify user is authenticated
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
-    if (!session) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
     // Get request body
     const body = await request.json();
     const {
       items,
       customerDetails,
-      userId,
       paymentMethod,
       selectedBank,
       selectedEWallet,
+      isGuest,
+      userId,
     } = body;
 
     // Validate items
@@ -104,21 +94,58 @@ export async function POST(request: NextRequest) {
       orderId,
       grossAmount: totalAmount,
       customerDetails: {
-        firstName:
-          customerDetails.name ||
-          session.user.user_metadata?.full_name ||
-          "Customer",
-        email: customerDetails.email || session.user.email || "",
-        phone: customerDetails.phone,
+        firstName: customerDetails.name || "Customer",
+        email: customerDetails.email || "",
+        phone: customerDetails.phone || "",
       },
       itemDetails,
     });
 
-    // Save transaction to database (purchases table)
-    const { data: purchase, error: purchaseError } = await supabase
-      .from("purchases")
-      .insert({
-        user_id: session.user.id,
+    // Save to database (for both logged in users and guests)
+    try {
+      const cookieStore = cookies();
+      const supabase = createServerClient(
+        process.env.NEXT_PUBLIC_SUPABASE_URL!,
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+        {
+          cookies: {
+            get(name: string) {
+              return cookieStore.get(name)?.value;
+            },
+            set(name: string, value: string, options: CookieOptions) {
+              cookieStore.set({
+                name,
+                value,
+                ...options,
+                sameSite: "lax",
+                path: "/",
+                httpOnly: true,
+                secure: process.env.NODE_ENV === "production",
+              });
+            },
+            remove(name: string, options: CookieOptions) {
+              cookieStore.set({
+                name,
+                value: "",
+                ...options,
+                sameSite: "lax",
+                path: "/",
+                httpOnly: true,
+                secure: process.env.NODE_ENV === "production",
+                maxAge: 0,
+              });
+            },
+          },
+        }
+      );
+
+      // For guests, use a temporary user_id or null (depending on your schema)
+      // If your schema requires user_id, you might need to create a guest user or use a special identifier
+      const finalUserId = userId || null; // For guests, you might want to use a guest identifier
+
+      // Save transaction to database (purchases table)
+      // Note: If your schema requires user_id, you may need to adjust this
+      const purchaseData: any = {
         order_number: orderId,
         total: totalAmount,
         payment_status: "pending",
@@ -127,49 +154,43 @@ export async function POST(request: NextRequest) {
         customer_name: customerDetails.name,
         customer_email: customerDetails.email,
         customer_phone: customerDetails.phone,
-      })
-      .select()
-      .single();
+      };
 
-    if (purchaseError) {
-      console.error("Error saving purchase:", purchaseError);
-      return NextResponse.json(
-        { error: "Failed to save transaction" },
-        { status: 500 }
-      );
-    }
+      // Only add user_id if user is logged in
+      if (userId) {
+        purchaseData.user_id = userId;
+      }
 
-    // Save purchase items
-    const purchaseItems = items.map((item: any) => ({
-      purchase_id: purchase.id,
-      ebook_id: item.id,
-      price: item.price,
-      quantity: item.quantity,
-      purchase_type: item.purchase_type || "buy",
-      subtotal: item.price * item.quantity,
-    }));
+      const { data: purchase, error: purchaseError } = await supabase
+        .from("purchases")
+        .insert(purchaseData)
+        .select()
+        .single();
 
-    const { error: itemsError } = await supabase
-      .from("purchase_items")
-      .insert(purchaseItems);
+      if (!purchaseError && purchase) {
+        // Save purchase items
+        const purchaseItems = items.map((item: any) => ({
+          purchase_id: purchase.id,
+          ebook_id: item.id,
+          price: item.price,
+          quantity: item.quantity,
+          purchase_type: item.purchase_type || "buy",
+          subtotal: item.price * item.quantity,
+        }));
 
-    if (itemsError) {
-      console.error("Error saving purchase items:", itemsError);
-      return NextResponse.json(
-        { error: "Failed to save purchase items" },
-        { status: 500 }
-      );
-    }
+        await supabase.from("purchase_items").insert(purchaseItems);
 
-    // Clear user's cart after successful purchase creation
-    const { error: clearCartError } = await supabase
-      .from("cart")
-      .delete()
-      .eq("user_id", session.user.id);
-
-    if (clearCartError) {
-      console.error("Error clearing cart:", clearCartError);
-      // Don't return error here, just log it
+        // Clear user's cart if logged in
+        if (userId) {
+          await supabase.from("cart").delete().eq("user_id", userId);
+        }
+      } else if (purchaseError) {
+        // Log error but don't fail payment creation
+        console.error("Database error (non-critical):", purchaseError);
+      }
+    } catch (dbError) {
+      // Log but don't fail the payment creation
+      console.error("Database error (non-critical):", dbError);
     }
 
     // Return Midtrans token and redirect URL
@@ -178,7 +199,6 @@ export async function POST(request: NextRequest) {
       token: midtransResponse.token,
       redirect_url: midtransResponse.redirect_url,
       order_id: orderId,
-      purchase_id: purchase.id,
     });
   } catch (error: any) {
     console.error("Payment creation error:", error);

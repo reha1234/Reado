@@ -1,1 +1,8 @@
-{}
+{
+  "/dashboard/page": "app/dashboard/page.js",
+  "/books/page": "app/books/page.js",
+  "/cart/page": "app/cart/page.js",
+  "/checkout/page": "app/checkout/page.js",
+  "/payment/finish/page": "app/payment/finish/page.js",
+  "/api/mock-data/seed/route": "app/api/mock-data/seed/route.js"
+}

@@ -1,4 +1,4 @@
-import { getSupabaseClient } from '@/lib/supabase/singleton'
+import { createBrowserClient } from '@supabase/ssr'
 
 export interface CartItem {
   id: string;
@@ -19,7 +19,10 @@ export class CartService {
     if (!cart) return;
 
     const cartItems: CartItem[] = JSON.parse(cart);
-    const supabase = getSupabaseClient();
+    const supabase = createBrowserClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+    );
 
     // Clear existing cart in Supabase
     await supabase.from("cart").delete().eq("user_id", userId);
@@ -46,7 +49,10 @@ export class CartService {
   static async getCart(userId?: string): Promise<CartItem[]> {
     if (userId) {
       // Get from Supabase
-      const supabase = getSupabaseClient();
+      const supabase = createBrowserClient(
+        process.env.NEXT_PUBLIC_SUPABASE_URL!,
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+      );
       const { data, error } = await supabase
         .from("cart")
         .select(
@@ -90,7 +96,10 @@ export class CartService {
   // Clear cart
   static async clearCart(userId?: string) {
     if (userId) {
-      const supabase = getSupabaseClient();
+      const supabase = createBrowserClient(
+        process.env.NEXT_PUBLIC_SUPABASE_URL!,
+        process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+      );
       await supabase.from("cart").delete().eq("user_id", userId);
     } else {
       localStorage.removeItem("cart");

@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
 import { useTheme } from "@/contexts/ThemeContext";
+import { useScaleFix } from "@/app/hooks/useScaleFix";
+import DefaultBookCover from "@/components/books/DefaultBookCover";
 
 interface WishlistItem {
   id: string;
@@ -28,6 +30,10 @@ interface WishlistItem {
 
 export default function WishlistPage() {
   const { darkMode } = useTheme();
+  
+  // Fix untuk icon scaling issue
+  useScaleFix();
+  
   const [wishlistItems, setWishlistItems] = useState<WishlistItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
@@ -45,8 +51,46 @@ export default function WishlistPage() {
       if (!session) {
         // Load from localStorage for guests
         setIsAuthenticated(false);
-        const localWishlist = JSON.parse(localStorage.getItem('wishlist') || '[]');
-        setWishlistItems(localWishlist);
+        const localWishlistIds = JSON.parse(localStorage.getItem('wishlist') || '[]') as string[];
+        
+        // Fetch book data from Supabase ebooks table
+        if (localWishlistIds.length > 0) {
+          const { data: booksData, error: booksError } = await supabase
+            .from('ebooks')
+            .select('*')
+            .in('id', localWishlistIds);
+          
+          if (booksError) {
+            console.error('Error fetching books:', booksError);
+            setWishlistItems([]);
+          } else if (booksData && booksData.length > 0) {
+            // Map book data to wishlist item format
+            const wishlistItems = booksData.map(book => ({
+              id: book.id,
+              ebook_id: book.id,
+              created_at: new Date().toISOString(),
+              ebooks: {
+                id: book.id,
+                title: book.title,
+                author: book.author,
+                publisher: book.publisher || '',
+                price: book.price || 0,
+                subscription_price: book.subscription_price || 0,
+                cover_url: book.cover_url || book.cover_image || '',
+                rating: 0,
+                total_reviews: 0,
+                genre: book.genre || book.tags || [],
+                is_bestseller: false,
+                is_new: false,
+              }
+            }));
+            setWishlistItems(wishlistItems);
+          } else {
+            setWishlistItems([]);
+          }
+        } else {
+          setWishlistItems([]);
+        }
       } else {
         // Load from database for authenticated users
         setIsAuthenticated(true);
@@ -64,9 +108,11 @@ export default function WishlistPage() {
               price,
               subscription_price,
               cover_url,
+              cover_image,
               rating,
               total_reviews,
               genre,
+              tags,
               is_bestseller,
               is_new
             )
@@ -76,12 +122,16 @@ export default function WishlistPage() {
 
         if (error) {
           console.error('Error loading wishlist:', error);
+          setWishlistItems([]);
         } else {
-          setWishlistItems(data || []);
+          // Filter out items with null ebooks (in case ebook was deleted)
+          const validItems = (data || []).filter(item => item.ebooks !== null);
+          setWishlistItems(validItems);
         }
       }
     } catch (error) {
       console.error('Error:', error);
+      setWishlistItems([]);
     } finally {
       setLoading(false);
     }
@@ -125,11 +175,20 @@ export default function WishlistPage() {
     try {
       const { data: { session } } = await supabase.auth.getSession();
 
+      // Handle both database structure (ebook.id) and direct structure
+      const ebookId = ebook.id || ebook.ebook_id;
+      if (!ebookId) {
+        console.error('Ebook data:', ebook);
+        alert('ID buku tidak ditemukan. Silakan refresh halaman dan coba lagi.');
+        return;
+      }
+
       const cartItem = {
-        ebook_id: ebook.id,
+        ebook_id: ebookId,
+        id: ebookId,
         title: ebook.title,
         author: ebook.author,
-        cover_url: ebook.cover_url,
+        cover_url: ebook.cover_url || ebook.cover_image,
         price: purchaseType === 'buy' ? ebook.price : ebook.subscription_price,
         purchase_type: purchaseType,
         quantity: 1
@@ -146,7 +205,7 @@ export default function WishlistPage() {
           .from('cart')
           .insert({
             user_id: session.user.id,
-            ebook_id: ebook.id,
+            ebook_id: ebookId,
             quantity: 1,
             purchase_type: purchaseType,
           });
@@ -156,9 +215,9 @@ export default function WishlistPage() {
 
       window.dispatchEvent(new Event('cartUpdated'));
       alert(`${ebook.title} ditambahkan ke keranjang!`);
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error adding to cart:', error);
-      alert('Gagal menambahkan ke keranjang');
+      alert(error.message || 'Gagal menambahkan ke keranjang');
     }
   };
 
@@ -170,7 +229,10 @@ export default function WishlistPage() {
 
     try {
       for (const item of wishlistItems) {
-        await addToCart(item.ebooks, 'buy');
+        const ebook = item.ebooks || item;
+        if (ebook) {
+          await addToCart(ebook, 'buy');
+        }
       }
       
       // Clear wishlist after moving all
@@ -295,27 +357,55 @@ export default function WishlistPage() {
         ) : (
           <div className="grid grid-cols-1 gap-6">
             {wishlistItems.map((item) => {
-              const ebook = item.ebooks;
+              // Handle both database structure (item.ebooks) and localStorage structure (item itself is the ebook)
+              const ebook = item.ebooks || item;
+              const itemId = item.id || item.ebook_id || ebook?.id;
+              const ebookId = ebook?.id || item.ebook_id;
+              
+              // Skip if ebook data is missing
+              if (!ebook || !ebookId) {
+                console.warn('Skipping item with missing ebook data:', item);
+                return null;
+              }
+
+              // Use cover_image if available (actual URL), otherwise use cover_url (CSS class)
+              const coverImage = ebook.cover_image || ebook.cover_url;
+              const isImageUrl = coverImage && (coverImage.startsWith('http') || coverImage.startsWith('/'));
+              
               return (
                 <div
-                  key={item.id}
+                  key={itemId}
                   className={`rounded-2xl shadow-lg overflow-hidden transition-all duration-300 hover:shadow-2xl ${
                     darkMode ? 'bg-gray-800' : 'bg-white'
                   }`}
                 >
                   <div className="flex flex-col md:flex-row gap-6 p-6">
                     {/* Product Image */}
-                    <Link href={`/books/${ebook.id}`} className="flex-shrink-0">
-                      <div className={`${ebook.cover_url} w-full md:w-48 h-64 rounded-xl shadow-lg flex items-center justify-center text-white cursor-pointer hover:scale-105 transition-transform relative overflow-hidden group`}>
+                    <Link href={`/books/${ebookId}`} className="flex-shrink-0">
+                      <div className={`w-full md:w-48 h-64 rounded-xl shadow-lg flex items-center justify-center text-white cursor-pointer hover:scale-105 transition-transform relative overflow-hidden group ${
+                        isImageUrl ? '' : (coverImage || 'bg-gradient-to-br from-gray-400 to-gray-600')
+                      }`}>
+                        {isImageUrl ? (
+                          <img 
+                            src={coverImage} 
+                            alt={ebook.title}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <DefaultBookCover
+                            title={ebook.title}
+                            author={ebook.author}
+                            className="w-full h-full"
+                            size="md"
+                          />
+                        )}
+                        
                         <div className="absolute inset-0 bg-black/40 opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex items-center justify-center">
                           <span className="text-white font-bold text-lg">Lihat Detail</span>
                         </div>
-                        <div className="text-center p-4 z-10">
-                          <div className="text-5xl mb-2">📚</div>
-                        </div>
 
                         {/* Badges */}
-                        <div className="absolute top-3 right-3 flex flex-col gap-2">
+                        <div className="absolute top-3 right-3 flex flex-col gap-2 z-10">
                           {ebook.is_bestseller && (
                             <span className="bg-gradient-to-r from-yellow-400 to-orange-500 text-white px-3 py-1 rounded-full text-xs font-bold shadow-lg">
                               🔥 Bestseller
@@ -335,7 +425,7 @@ export default function WishlistPage() {
                       <div className="flex-1">
                         <div className="flex items-start justify-between mb-3">
                           <div className="flex-1">
-                            <Link href={`/books/${ebook.id}`}>
+                            <Link href={`/books/${ebookId}`}>
                               <h3 className={`text-2xl font-bold mb-2 hover:text-emerald-600 dark:hover:text-emerald-400 cursor-pointer ${
                                 darkMode ? 'text-white' : 'text-gray-900'
                               }`}>
@@ -352,7 +442,7 @@ export default function WishlistPage() {
 
                           {/* Remove Button */}
                           <button
-                            onClick={() => removeFromWishlist(item.id, ebook.id)}
+                            onClick={() => removeFromWishlist(itemId, ebookId)}
                             className={`p-2 rounded-lg transition-all ${
                               darkMode
                                 ? 'hover:bg-red-900/30 text-red-400'
@@ -401,13 +491,15 @@ export default function WishlistPage() {
                         </div>
 
                         {/* Added Date */}
-                        <p className={`text-sm ${darkMode ? 'text-gray-500' : 'text-gray-500'}`}>
-                          Ditambahkan: {new Date(item.created_at).toLocaleDateString('id-ID', {
-                            day: 'numeric',
-                            month: 'long',
-                            year: 'numeric'
-                          })}
-                        </p>
+                        {item.created_at && (
+                          <p className={`text-sm ${darkMode ? 'text-gray-500' : 'text-gray-500'}`}>
+                            Ditambahkan: {new Date(item.created_at).toLocaleDateString('id-ID', {
+                              day: 'numeric',
+                              month: 'long',
+                              year: 'numeric'
+                            })}
+                          </p>
+                        )}
                       </div>
 
                       {/* Price & Actions */}
@@ -429,7 +521,7 @@ export default function WishlistPage() {
                             🛒 Tambah ke Keranjang
                           </button>
                           <Link
-                            href={`/books/${ebook.id}`}
+                            href={`/books/${ebookId}`}
                             className={`border-2 font-bold py-3 px-6 rounded-xl transition-all text-center ${
                               darkMode
                                 ? 'border-emerald-400 text-emerald-400 hover:bg-emerald-900/20'
